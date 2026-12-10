@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>프리즘 포토카드 팩 (단독 보기)</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: radial-gradient(ellipse at 50% 40%, #343a6e 0%, #1a1c3a 55%, #0b0c1c 100%);
+  }
+  #stage { position: fixed; inset: 0; }
+  #hint {
+    position: fixed; left: 0; right: 0; bottom: 20px; text-align: center;
+    font: 14px/1.4 -apple-system, "Apple SD Gothic Neo", sans-serif; color: #c9cdea;
+    pointer-events: none;
+  }
+  #again {
+    position: fixed; top: 16px; right: 16px; padding: 8px 14px;
+    font: 13px/1 -apple-system, "Apple SD Gothic Neo", sans-serif; color: #e6e8ff;
+    background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.25); border-radius: 999px;
+    cursor: pointer;
+  }
+  #again[hidden] { display: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="hint"></div>
+<button id="again" hidden>새 팩 뜯기</button>
+<script type="module">
+  import { createPackExperience } from './pack-experience.js?v=24';
+  const hint = document.getElementById('hint'), again = document.getElementById('again');
+  const HINTS = { pack: '팩을 잡고 원하는 방향으로 끌어서 뜯어보세요', card: '드래그: 돌리기 · 휠: 확대 · 더블클릭: 뒤집기' };
+  const pack = await createPackExperience({
+    container: document.getElementById('stage'),
+    onStage(stage) { hint.textContent = HINTS[stage] || ''; again.hidden = stage !== 'card'; },
+  });
+  again.onclick = () => pack.show();
+  pack.show();
+  window.packExperience = pack;
+</script>
+</body>
+</html>

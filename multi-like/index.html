@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>엔터 컴백 멀티 좋아요</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100dvh;padding:24px;display:flex;align-items:center;justify-content:center;background:#e9ecef;font:13px -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",Pretendard,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+  [hidden]{display:none!important}
+  .frame img{display:block}
+  .frame .body{position:relative}
+  /* 버튼 눌림 = DS Button/Standard 스펙: Press 200ms NaverEaseOut1 / Release 300ms NaverEaseSpring1(스프링 복원) · transform-origin center.
+     스케일은 버튼 폭에 따라 — 좁은 버튼(Standard_sm) 0.94: 모바일·PC 2 전체와 정사각 공유 버튼 / 넓은 버튼(Standard_lg) 0.97: PC 1 프로필보기·응원하기.
+     pointerdown에 .down, pointerup·cancel·leave·keyup에 원복. 프로필보기·공유하기는 눌림만, 응원하기만 반응 */
+  .btn{position:absolute;border:0;border-radius:10px;padding:0;cursor:pointer;background:transparent 0 0/100% 100% no-repeat;transform-origin:center;transition:transform 300ms cubic-bezier(0.34, 1.5, 0.54, 1);touch-action:manipulation;-webkit-user-select:none;user-select:none}
+  .btn.down{transform:scale(.94);transition:transform 200ms cubic-bezier(0.33, 1, 0.68, 1)}          /* Standard_sm */
+  #pc .profile.down,#pc .cheer.down{transform:scale(.97)}                                          /* Standard_lg: PC 1 넓은 버튼 */
+  .stage{position:absolute;pointer-events:none}
+  .stage>div{position:absolute;inset:0}
+  .stage.normal{width:117px;height:300px}          /* like_normal 117×300: 응원하기 버튼 위, 버튼 중앙 정렬 */
+  .stage.combo{width:400px;height:300px}           /* like_combo·complete 400×300: 같은 높이, 폭이 넓음 */
+  .confetti{position:absolute;left:50%;top:50%;width:800px;height:600px;margin:-300px 0 0 -400px;pointer-events:none;z-index:4}   /* 800×600 화면 중앙 (일일 달성) */
+  .stage.center{left:50%;top:50%;width:400px;height:300px;margin:-150px 0 0 -200px;z-index:4}                                    /* 컴플리트 400×300 화면 중앙 (100% 달성) */
+
+  /* 응원 게이지: 이미지에 그려진 링·불꽃을 카드색 디스크로 덮고 SVG 링(진행/트랙) + 불꽃 로띠(58×58, 루프)를 올림. 60×60 박스, 중심 = 이미지 측정값 */
+  .gauge{position:absolute;width:60px;height:60px;pointer-events:none}
+  .gauge .cover{position:absolute;left:1px;top:1px;width:58px;height:72px;background:#f7f7f7;border-radius:3px}   /* 이미지의 링·불꽃·배지를 먼저 덮는 화이트 박스 (카드 배경색) */
+  .gauge svg{position:absolute;inset:0;width:60px;height:60px;transform:rotate(-90deg)}     /* 12시에서 시계방향 */
+  .gauge .track{fill:none;stroke:#e5e5e5;stroke-width:4.4}
+  .gauge .bar{fill:none;stroke:#ff6bc7;stroke-width:4.4;stroke-linecap:round;transition:stroke-dashoffset .45s ease}
+  .gauge .fire{position:absolute;left:1px;top:1px;width:58px;height:58px;transform-origin:center;transition:transform 300ms cubic-bezier(0.34, 1.5, 0.54, 1)}   /* 버튼과 같은 Press/Release 곡선 */
+  .gauge .fire.down{transform:scale(.8);transition:transform 200ms cubic-bezier(0.33, 1, 0.68, 1)}   /* 응원하기 누름 시 80%로 (버튼은 97%) */
+  @media (prefers-reduced-motion: reduce){ .btn,.btn.down,.gauge .fire,.gauge .fire.down{transition:none} }   /* DS: 모션 축소 설정 시 스케일 애니메이션 비활성 */
+  /* 퍼센트 배지: 이미지의 "72%" 배지를 덮음. 최소 39×19.5 둥근 필(좌우 여백 7px, 100%처럼 길면 좌우로 늘어남) #1C1C1C, SF Pro Bold 13px(캡높이 9px), 링 중심 아래 30.5px(모바일)/34px(PC) */
+  .gauge .pct{position:absolute;left:50%;top:50.75px;transform:translateX(-50%);min-width:39px;padding:0 7px;height:19.5px;border-radius:999px;background:#1c1c1c;color:#fff;font:700 13px/19.5px -apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Helvetica Neue",sans-serif;letter-spacing:-.3px;text-align:center;white-space:nowrap}
+  .pcframe .gauge .pct{top:54.5px;height:19px;line-height:19px;color:#ff6bc7}
+  /* 모바일(2x 이미지를 50%로 표시): top.png 786×266 → 393×133, contents.png 786×2400 → 393×1200. 버튼 3개(mobile/ 309×80·309×80·80×80 → 154.5·154.5·40 ×40)는 이미지에 없고 별도 배치:
+     앨범아트 폭(x16~376.5)에 맞춰 프로필보기·응원하기·공유하기 순, 간격 6, 카운트다운(~685.5)과 카드(761) 사이 빈 핑크의 세로 중앙(723) */
+  /* 디자인 393pt → 360px 프레임 (zoom .916, 내부 좌표는 393 기준 그대로). 라운드 40px(시각) */
+  #phone{position:relative;width:393px;height:852px;zoom:.916;overflow:hidden;border-radius:44px;background:#0f0f0f;box-shadow:0 26px 65px rgba(0,0,0,.18)}   /* 좁은 화면에서는 applyMode가 zoom을 뷰포트에 맞춰 줄임 */
+  @media (max-width:480px){body{padding:12px}}
+  /* 휴대폰(폭 480 이하): 프레임·여백 없이 화면에 꽉 채운다. zoom·높이는 applyMode가 뷰포트에 맞춰 넣음 */
+  body.full{padding:0;align-items:flex-start;background:#0f0f0f}
+  body.full #phone{border-radius:0;box-shadow:none}
+  body.full.pack-open #bottom{display:none}        /* 팩이 떠 있는 동안에는 아래 캡슐이 저장·공유 버튼을 가리지 않게 */
+  body.full #packLayer .pack-close{top:16px}
+  #phone .top{position:absolute;top:0;left:0;width:393px;height:133px;z-index:3;background:url("top.png") 0 0/393px 133px}
+  #phone .content{position:absolute;top:133px;bottom:0;left:0;width:100%;overflow-y:auto;overflow-x:hidden;z-index:1;scrollbar-width:none}
+  #phone .content img{width:393px}
+  #phone .btn{top:703px;height:40px}
+  #phone .profile{left:16px;width:154.5px;background-image:url("mobile/btn_profile.png")}
+  #phone .cheer{left:176.5px;width:154.5px;background-image:url("mobile/btn_cheer.png")}
+  #phone .share{left:336.5px;width:40px;background-image:url("mobile/btn_share.png")}
+  #phone .normal,#phone .combo{top:403px}          /* 로띠 바닥 = 버튼 위 (703-300). .center는 화면 중앙(50%) 유지 */
+  #phone .normal{left:195.25px}                    /* 노말 중심 = 응원하기 버튼 중심 (176.5 + 77.25 - 58.5) */
+  #phone .combo{left:-3.5px}                       /* 콤보 중심 = 화면 가로 중앙 (196.5 - 200) */
+  #phone .gauge{left:302px;top:774.7px}            /* 링 중심 (332, 804.7) - 30 */
+
+  /* PC 1: pc.png 1600×829, 뷰포트에 맞게 축소. 버튼 3개(pc1/ 290·290·40 ×40)는 영상(x268~899, ~y632)과 카드(y713) 사이 빈 핑크에: 영상 폭에 맞춰 간격 6, 세로 중앙(672) → y652.
+     핑크 컨텐츠 영역 x249~918 y166~759 → 중앙 (583.5, 463.5): 콘페티·컴플리트는 이미지 전체가 아닌 이 중앙에 */
+  .pcwrap{position:relative}
+  .pcframe{position:relative;width:1600px;overflow:hidden;transform-origin:0 0;background:#fff;border-radius:44px;box-shadow:0 26px 65px rgba(0,0,0,.18)}   /* 모바일과 같은 라운드·그림자 */
+  #pc{height:829px}
+  #pc2{height:844px}
+  #pc .btn{top:652px;height:40px}
+  #pc .profile{left:268px;width:290px;background-image:url("pc1/btn_profile.png")}
+  #pc .cheer{left:564px;width:290px;background-image:url("pc1/btn_cheer.png")}
+  #pc .share{left:860px;width:40px;background-image:url("pc1/btn_share.png")}
+  #pc .normal,#pc .combo{top:352px}                /* 로띠 바닥 = 버튼 위 (652-300) */
+  #pc .normal{left:650.5px}                        /* 노말 중심 = 응원하기 버튼 중심 (564 + 145 - 58.5) */
+  #pc .combo{left:519px}                           /* 콤보 우측 끝 = 핑크 배경 우측 끝 (919 - 400) */
+  #pc .confetti,#pc .stage.center{left:583.5px;top:463.5px}   /* 핑크 컨텐츠 중앙 */
+  #pc .gauge{left:824.5px;top:723.5px}             /* 링 중심 (854.5, 753.5) - 30 */
+
+  /* PC 2 (pc2.png 1600×844, 1:1 이미지형): 핑크 x249~918 y166~622 → 중앙 (583.5, 394). 버튼 3개(pc2/ 139·139·40 ×40)는 이미지(x268~533, y185~542) 오른쪽 텍스트 컬럼 아래,
+     내부 우측 끝(900)에 정렬·간격 6, 하단 = 이미지 하단(543) → y503. 로띠는 100% (콘페티 800×600은 핑크 위 헤더까지 걸침) */
+  #pc2 .btn{top:503px;height:40px}
+  #pc2 .profile{left:570px;width:139px;background-image:url("pc2/btn_profile.png")}
+  #pc2 .cheer{left:715px;width:139px;background-image:url("pc2/btn_cheer.png")}
+  #pc2 .share{left:860px;width:40px;background-image:url("pc2/btn_share.png")}
+  #pc2 .normal,#pc2 .combo{top:203px}              /* 로띠 바닥 = 버튼 위 (503-300) */
+  #pc2 .normal{left:726px}                         /* 노말 중심 = 응원하기 버튼 중심 (715 + 69.5 - 58.5) */
+  #pc2 .combo{left:519px}                          /* 콤보 우측 끝 = 핑크 배경 우측 끝 (919 - 400) */
+  #pc2 .confetti,#pc2 .stage.center{left:583.5px;top:394px}   /* 핑크 중앙 (583.5, 394) */
+  #pc2 .gauge{left:824.5px;top:577.5px}            /* 링 중심 (854.5, 607.5) - 30 */
+
+  /* 플로팅 캡슐 컨트롤 (레퍼런스 스타일): 상단 = 모드·버튼 햅틱·콤보 햅틱, 하단 = 카운트·리셋 */
+  .pill{position:fixed;left:50%;transform:translateX(-50%);z-index:100;display:flex;gap:4px;align-items:center;padding:4px;background:#fff;border-radius:999px;box-shadow:0 6px 16px rgba(0,0,0,.18);white-space:nowrap}
+  .pill button{padding:8px 16px;border:0;border-radius:999px;background:transparent;color:#000;font-size:13px;font-weight:600;cursor:pointer;transition:background 180ms ease}
+  .pill button.on,#reset{background:#ff3d00;color:#fff}
+  .pill button:hover:not(.on){background:rgba(255,61,0,.08)}
+  #top{display:none}   /* 모바일 전용 프로토타입: 모바일/PC 1/PC 2 전환 바는 숨긴다 (마크업·로직은 원본 그대로 둠) */
+  #bottom{bottom:calc(env(safe-area-inset-bottom, 0px) + 16px)}
+  #hap{padding:0 6px;font-size:11px;color:#777;white-space:nowrap}
+  #count{min-width:44px;text-align:center;padding:8px 12px;border-radius:999px;background:#efeaf8;color:#6f3ed0;font-weight:700;font-size:13px}
+  #err{position:fixed;left:8px;right:8px;top:8px;z-index:9;background:#c00;color:#fff;padding:8px;border-radius:8px;font-size:11px;white-space:pre-wrap}
+
+  /* ── 팩 뜯기 (모바일 전용): 응원하기 50번째에 밀봉된 팩이 폰 화면 아래에서 한 바퀴 돌며 올라온다 ── */
+  /* 딤(어두운 배경) 없음: 팩과 카드는 프로토타입 화면 위에 그대로 뜬다. 분리감은 3D 쪽의 부드러운 그림자가 맡는다 */
+  #packLayer{position:absolute;inset:0;z-index:10}
+  #packLayer[hidden]{display:block!important;visibility:hidden;pointer-events:none}   /* 감춰도 자리는 유지: 3D 캔버스를 실제 크기로 미리 준비해 두어 등장 때 끊기지 않게 */
+  #packLayer .pack-canvas{position:absolute;inset:0}
+  /* 아이콘 버튼: 프로토타입 버튼과 같은 검정 바탕 + 핑크, 같은 눌림 곡선 */
+  .pack-btn{display:flex;align-items:center;justify-content:center;padding:0;border:0;background:#0f0f0f;color:#ff6bc7;cursor:pointer;transition:transform 300ms cubic-bezier(0.34, 1.5, 0.54, 1);touch-action:manipulation;-webkit-user-select:none;user-select:none}
+  .pack-btn:active{transform:scale(.92);transition:transform 200ms cubic-bezier(0.33, 1, 0.68, 1)}
+  .pack-btn[hidden]{display:none}
+  .pack-btn svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  #packLayer .pack-close{position:absolute;top:60px;right:16px;width:40px;height:40px;border-radius:12px;box-shadow:0 6px 16px rgba(0,0,0,.28)}
+  #packLayer .pack-close svg{width:20px;height:20px}
+  /* 하단 트레이: 카드가 나오면 아래에서 올라온다. 불투명한 판이라 뒤 화면의 버튼·글자와 겹쳐 보이지 않는다 */
+  #packLayer .pack-tray{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 16px calc(env(safe-area-inset-bottom, 0px) + 22px);background:#0f0f0f;border-radius:22px 22px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,.22);transform:translateY(110%);transition:transform 380ms cubic-bezier(.2,.9,.25,1)}
+  #packLayer .pack-tray.on{transform:none}
+  #packLayer .pack-hint{margin:0;font-size:12px;color:#9a9a9a;white-space:nowrap}
+  #packLayer .pack-actions{display:flex;justify-content:center;gap:12px}
+  #packLayer .pack-actions .pack-btn{width:56px;height:56px;border-radius:16px;background:#1f1f1f}
+  #packLayer .pack-actions svg{width:26px;height:26px}
+  #phone>.pack-toast{position:absolute;z-index:20;left:50%;bottom:150px;transform:translate(-50%,8px);padding:10px 16px;border-radius:999px;background:rgba(40,40,40,.96);color:#fff;font-size:13px;font-weight:600;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity 200ms ease,transform 200ms ease}
+  #phone>.pack-toast.on{opacity:1;transform:translate(-50%,0)}
+
+  /* ── 사진찍기 (포토카드 속 인물과 셀카): 화면을 덮는 별도 모드 ── */
+  #boothLayer{position:absolute;inset:0;z-index:12;display:flex;flex-direction:column;background:#0f0f0f;color:#fff}
+  .booth-top{display:flex;align-items:center;justify-content:space-between;padding:60px 16px 10px}
+  body.full .booth-top{padding-top:14px}
+  .booth-btn{display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:0;border-radius:14px;background:#1f1f1f;color:#ff6bc7;cursor:pointer;transition:transform 300ms cubic-bezier(0.34, 1.5, 0.54, 1);touch-action:manipulation}
+  .booth-btn:active{transform:scale(.92);transition:transform 200ms cubic-bezier(0.33, 1, 0.68, 1)}
+  .booth-btn svg,.booth-modes svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .booth-modes{display:flex;gap:4px;padding:4px;border-radius:14px;background:#1f1f1f}
+  .booth-modes button{display:flex;align-items:center;justify-content:center;width:48px;height:36px;padding:0;border:0;border-radius:10px;background:transparent;color:#8a8a8a;cursor:pointer}
+  .booth-modes button.on{background:#ff6bc7;color:#0f0f0f}
+  .booth-count{width:44px;text-align:right;font-size:14px;font-weight:700;color:#ff6bc7;font-variant-numeric:tabular-nums}
+  .booth-stage{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:4px 16px}
+  .booth-view{max-width:100%;max-height:100%;border-radius:14px;background:#1f1f1f;touch-action:none}
+  /* 네 컷: 찍은 칸이 하나씩 채워지는 작은 띠지 */
+  .booth-strip{display:none;gap:6px;padding:6px;border-radius:12px;background:linear-gradient(90deg,#ff1ba8,#ff6cc7 55%,#78ead7)}
+  #boothLayer[data-mode="four"][data-phase="live"] .booth-strip{display:flex}
+  .booth-strip canvas{width:66px;height:46.5px;border-radius:6px;background:rgba(15,15,15,.55);transition:transform 300ms cubic-bezier(0.34, 1.5, 0.54, 1)}
+  .booth-strip canvas.now{outline:2px solid #fff;outline-offset:-2px}
+  .booth-strip canvas.done{background:#0f0f0f;animation:boothSlot 360ms cubic-bezier(0.34, 1.5, 0.54, 1)}
+  @keyframes boothSlot{from{transform:scale(.6);opacity:.2}to{transform:none;opacity:1}}
+  .booth-note{margin:0;padding:10px 24px 0;min-height:42px;text-align:center;font-size:12px;line-height:1.35;color:#9a9a9a}
+  .booth-bottom{display:flex;align-items:center;justify-content:center;gap:14px;min-height:112px;padding:10px 16px calc(env(safe-area-inset-bottom, 0px) + 26px)}
+  .booth-shutter{width:70px;height:70px;padding:0;border:4px solid #fff;border-radius:50%;background:#ff6bc7;box-shadow:inset 0 0 0 3px #0f0f0f;cursor:pointer;transition:transform 200ms cubic-bezier(0.33, 1, 0.68, 1)}
+  .booth-shutter:active{transform:scale(.92)}
+  .booth-bottom .booth-btn{width:56px;height:56px;border-radius:16px}
+  .booth-bottom .booth-btn svg{width:26px;height:26px}
+  #boothLayer[data-phase="live"] .booth-bottom .booth-btn,#boothLayer[data-phase="result"] .booth-shutter{display:none}
+</style>
+</head>
+<body>
+<div id="phone" class="frame">
+  <div class="top"></div>
+  <div class="content"><div class="body">
+    <img src="contents.png" alt="">
+    <div class="stage normal"></div><div class="stage combo"></div>
+    <button class="btn profile" title="프로필 보기"></button><button class="btn cheer" title="응원 하기"></button><button class="btn share" title="공유 하기"></button>
+    <div class="gauge"><div class="cover"></div><svg viewBox="0 0 60 60"><circle class="track" cx="30" cy="30" r="26.2"/><circle class="bar" cx="30" cy="30" r="26.2"/></svg><div class="fire"></div><div class="pct">0%</div></div>
+  </div></div>
+  <div class="confetti"></div><div class="stage center"></div>
+  <div id="packLayer" hidden>
+    <div class="pack-canvas"></div>
+    <button class="pack-btn pack-close" hidden aria-label="닫기" title="닫기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div class="pack-tray">
+      <p class="pack-hint">드래그: 돌리기 · 더블클릭: 뒤집기</p>
+      <div class="pack-actions">
+        <button class="pack-btn pack-save" aria-label="카드 저장하기" title="카드 저장하기"><svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></svg></button>
+        <button class="pack-btn pack-share" aria-label="공유하기" title="공유하기"><svg viewBox="0 0 24 24"><path d="M12 15V3.5M8 7l4-4 4 4M7.5 10.5H6.2A1.7 1.7 0 0 0 4.5 12.2v6.6a1.7 1.7 0 0 0 1.7 1.7h11.6a1.7 1.7 0 0 0 1.7-1.7v-6.6a1.7 1.7 0 0 0-1.7-1.7h-1.3"/></svg></button>
+        <button class="pack-btn pack-camera" aria-label="같이 사진찍기" title="같이 사진찍기"><svg viewBox="0 0 24 24"><path d="M4.5 8.5A1.5 1.5 0 0 1 6 7h2l1.4-2.2h5.2L16 7h2a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 18 19H6a1.5 1.5 0 0 1-1.5-1.5z"/><circle cx="12" cy="13" r="3.4"/></svg></button>
+      </div>
+    </div>
+  </div>
+  <div id="boothLayer" hidden></div>
+  <div class="pack-toast" role="status"></div>
+</div>
+<div id="pcwrap" class="frame pcwrap" hidden><div id="pc" class="pcframe">
+  <div class="body">
+    <img src="pc.png" alt="">
+    <div class="stage normal"></div><div class="stage combo"></div>
+    <button class="btn profile" title="프로필 보기"></button><button class="btn cheer" title="응원 하기"></button><button class="btn share" title="공유 하기"></button>
+    <div class="gauge"><div class="cover"></div><svg viewBox="0 0 60 60"><circle class="track" cx="30" cy="30" r="26.2"/><circle class="bar" cx="30" cy="30" r="26.2"/></svg><div class="fire"></div><div class="pct">0%</div></div>
+  </div>
+  <div class="confetti"></div><div class="stage center"></div>
+</div></div>
+<div id="pc2wrap" class="frame pcwrap" hidden><div id="pc2" class="pcframe">
+  <div class="body">
+    <img src="pc2.png" alt="">
+    <div class="stage normal"></div><div class="stage combo"></div>
+    <button class="btn profile" title="프로필 보기"></button><button class="btn cheer" title="응원 하기"></button><button class="btn share" title="공유 하기"></button>
+    <div class="gauge"><div class="cover"></div><svg viewBox="0 0 60 60"><circle class="track" cx="30" cy="30" r="26.2"/><circle class="bar" cx="30" cy="30" r="26.2"/></svg><div class="fire"></div><div class="pct">0%</div></div>
+  </div>
+  <div class="confetti"></div><div class="stage center"></div>
+</div></div>
+<div id="top" class="pill">
+  <button data-mode="mobile">모바일</button><button data-mode="pc">PC 1</button><button data-mode="pc2">PC 2</button>
+</div>
+<div id="bottom" class="pill">
+  <span id="count">0</span>
+  <span id="hap" title="감지된 햅틱 경로"></span>
+  <button id="color" title="노말·콤보 로띠의 .xxx_color 채우기에 팔레트 색을 재생마다 랜덤 배정 (일일 달성 콘페티·100% 컴플리트는 원본 색 유지)">랜덤 컬러</button>
+  <button id="reset" title="처음부터 다시" onclick="resetCount()">처음 상태로 리셋</button>   <!-- 페이지 재로드 금지: 가이드 srcdoc iframe에서는 location.pathname이 'srcdoc'이라 404 -->
+</div>
+
+<script>// 웹뷰에서는 콘솔을 볼 수 없어 JS 오류를 화면 상단에 표시
+addEventListener('error', e => { const d = document.getElementById('err') || document.body.appendChild(Object.assign(document.createElement('div'), { id:'err' })); d.textContent += (e.message || e.type) + (e.filename ? ' @' + e.filename.split('/').pop() + ':' + e.lineno : '') + '\n'; });</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js"></script>
+<script src="like_data.js?v=27"></script>   <!-- 데이터 재생성 시 v 올리기: 웹뷰가 옛 데이터 파일을 캐시해 index와 어긋나는 것 방지 -->
+<script>
+// 규칙: 매 클릭 노말(a~d 랜덤), 4번째마다 콤보(a~d 랜덤). 25번째 = 일일 달성 콘페티, 40번째 = 100% 컴플리트 + 콘페티 동시 — 둘 다 중앙(PC는 핑크 컨텐츠 중앙)
+const CONFETTI_AT = 25, COMPLETE_AT = 40, PACK_AT = 50;   // 50번째(모바일만) = 밀봉된 포토카드 팩 등장
+function kind(n){ return n === COMPLETE_AT ? 'complete' : n % 4 === 0 ? 'combo' : 'normal'; }
+const pick = a => a[Math.random()*a.length|0];
+
+// 인스턴스 풀링: 클릭마다 새로 만들지 않고 미리 만든 플레이어를 goToAndPlay로 재사용 (JSON 파싱·SVG DOM 생성 비용 제거)
+// 동시 재생 상한을 넘으면 가장 오래된 것을 재시작해 부하를 고정
+const CAP = { normal: 6, combo: 3, confetti: 1, complete: 1 };
+const pools = new Map();                           // container -> [{ anim, el, key, busy, started }]
+const poolOf = c => pools.get(c) || pools.set(c, []).get(c);
+function make(container, key, data){
+  const el = container.appendChild(document.createElement('div')); el.style.visibility = 'hidden';
+  const anim = lottie.loadAnimation({ container: el, renderer:'svg', loop:false, autoplay:false, animationData: structuredClone(data) });
+  const item = { anim, el, key, busy:false, started:0 };
+  anim.addEventListener('complete', () => { item.busy = false; el.style.visibility = 'hidden'; });
+  poolOf(container).push(item); return item;
+}
+// variants: [[key, data], ...] 중 하나를 재생. 놀고 있는 것 우선, 없으면 상한까지 생성, 넘으면 가장 오래된 것 재시작
+function fire(container, variants, cap){
+  const keys = new Set(variants.map(v => v[0])), mine = poolOf(container).filter(i => keys.has(i.key));
+  const idle = mine.filter(i => !i.busy);
+  let item = idle.length ? pick(idle) : null;
+  if (!item && mine.length < cap) { const [key, data] = pick(variants); item = make(container, key, data); }
+  if (!item) item = mine.sort((a, b) => a.started - b.started)[0];
+  item.busy = true; item.started = performance.now(); item.el.style.visibility = '';
+  container.appendChild(item.el);                  // 마지막에 재생한 로띠가 항상 최상단에 오도록 맨 뒤로 이동
+  recolor(item.el);
+  item.anim.goToAndPlay(0, true);
+}
+// 랜덤 컬러: 노말·콤보의 '.xxx_color' 채우기(class)에 팔레트 색을 재생마다 랜덤 배정. 같은 재생 안에서는 class별로 서로 다른 색. 토글 꺼짐 또는 콘페티(.confetti)·컴플리트(.center)는 인라인 fill을 지워 원본 색
+const PALETTE = ['#FF1BA8', '#FF6CC7', '#78EAD7', '#b7b7b7', '#ffffff'];
+function recolor(el){
+  const classed = el.querySelectorAll('svg path[class], svg g[class] path');
+  if (!classed.length) return;
+  if (!S.color || el.closest('.confetti, .center')) { for (const p of classed) p.style.fill = ''; return; }   // 일일 달성·100% 달성 로띠는 랜덤 컬러 제외
+  const colors = PALETTE.slice().sort(() => Math.random() - .5), byClass = {};
+  let i = 0;
+  for (const p of classed) {
+    const k = p.getAttribute('class') || p.closest('g[class]').getAttribute('class');
+    byClass[k] ??= colors[i++ % colors.length];
+    p.style.fill = byClass[k];                       // 인라인 style이 lottie가 매 프레임 쓰는 fill 속성보다 우선
+  }
+}
+const V = {                                        // 변형 목록 (key는 풀 식별용)
+  normal: NORMAL.map((d, i) => ['n' + i, d]), combo: COMBO.map((d, i) => ['c' + i, d]),
+  confetti: [['confetti', CONFETTI]], complete: [['complete', COMPLETE]],
+};
+// 응원 게이지: 40번(COMPLETE_AT)에 100%. 25번(일일 달성)은 62.5%. 원 둘레 기준 dashoffset으로 채움
+const CIRC = 2 * Math.PI * 26.2;
+function setGauge(count){
+  const p = Math.min(1, count / COMPLETE_AT);
+  for (const bar of document.querySelectorAll('.gauge .bar')) { bar.style.strokeDasharray = CIRC; bar.style.strokeDashoffset = CIRC * (1 - p); }
+  for (const el of document.querySelectorAll('.gauge .pct')) el.textContent = Math.round(p * 100) + '%';
+}
+setGauge(0);
+function warm(frame){                              // 모드 진입 시 각 변형 1개씩 미리 생성 (이미 있으면 건너뜀)
+  const fire = frame.querySelector('.gauge .fire');
+  if (fire && !fire.hasChildNodes()) lottie.loadAnimation({ container: fire, renderer:'svg', loop:true, autoplay:true, animationData: structuredClone(FIRE) });
+  const st = { normal: frame.querySelector('.normal'), combo: frame.querySelector('.combo'), confetti: frame.querySelector('.confetti'), complete: frame.querySelector('.center') };
+  for (const t in V) for (const [key, data] of V[t]) if (!poolOf(st[t]).some(i => i.key === key)) make(st[t], key, data);
+}
+
+// 햅틱 — 검증 앱(webkit 브릿지) → 네이버앱 인앱브라우저(window.inappbrowser.occurHapticFeedback) → Android navigator.vibrate → iOS switch 틱
+const bridge = () => window.webkit?.messageHandlers?.haptic;
+const naverApp = () => typeof window.inappbrowser?.occurHapticFeedback === 'function';   // 네이버앱 인앱브라우저 브릿지(단발, 세기·패턴 인자 없음)
+const naverTap = () => window.inappbrowser.occurHapticFeedback();
+function naverPattern(pattern){                    // 패턴은 켜지는 구간마다 한 번씩 호출로 근사
+  let t = 0;
+  for (const { duration, delay = 0 } of pattern) { t += delay; setTimeout(naverTap, t); t += duration; }
+}
+const TAP = bridge() ? 0.3 : 3;                    // 버튼 탭 세기: 이전 선택지의 3번 (iOS intensity 0.3 / Android 3ms)
+const NUDGE = [{ duration: 80, intensity: .8 }, { delay: 80, duration: 50, intensity: .3 }];   // web-haptics Nudge
+function pwm(pattern){                             // Android: 20ms 주기 PWM으로 세기 근사
+  const out = [];
+  for (const { duration, intensity: i = 1, delay = 0 } of pattern) {
+    if (delay) out.length ? out[out.length - 1] += delay : out.push(0, delay);
+    for (let left = duration; left > 0; left -= 20) {
+      const seg = Math.min(20, left), on = Math.max(1, Math.round(seg * i));
+      out.push(on, seg - on);
+    }
+  }
+  return out;
+}
+// iOS 폴백(브릿지·vibrate 둘 다 없을 때, 예: Safari·네이버앱 인앱 브라우저): iOS 17.4+ WebKit은 <input type=checkbox switch> 토글마다 시스템 햅틱 틱을 울림
+// 세기 조절은 안 되고 한 번에 한 틱이라, 패턴은 켜진 구간마다 40ms 간격 틱으로 근사
+const sw = document.body.appendChild(Object.assign(document.createElement('input'), { type: 'checkbox', tabIndex: -1, ariaHidden: 'true' }));
+sw.setAttribute('switch', ''); sw.style.cssText = 'position:fixed;left:-100px;top:-100px;width:1px;height:1px;opacity:0;pointer-events:none';
+const tick = () => sw.click();
+function tickPattern(pattern){
+  let t = 0;
+  for (const { duration, delay = 0 } of pattern) { t += delay; for (let k = 0; k < duration; k += 40) setTimeout(tick, t + k); t += duration; }
+}
+function hapticTap(){
+  if (bridge()) bridge().postMessage({ tap: true, intensity: TAP, sharpness: 0.6 });
+  else if (naverApp()) naverTap();
+  else if (navigator.vibrate) navigator.vibrate(TAP);
+  else tick();
+}
+function hapticBurst(){
+  if (bridge()) bridge().postMessage({ pattern: NUDGE, sharpness: 0.5 });
+  else if (naverApp()) naverPattern(NUDGE);
+  else if (navigator.vibrate) navigator.vibrate(pwm(NUDGE));
+  else tickPattern(NUDGE);
+}
+
+// 모바일/PC 모드·랜덤 컬러 토글(localStorage 유지). 버튼 탭 햅틱은 항상 켜짐
+const S = { mode: 'mobile', color: localStorage.color !== '0' };   // 전환 바를 뺐으므로 예전에 저장된 PC 모드는 무시하고 항상 모바일
+const $ = id => document.getElementById(id);
+$('hap').textContent = '햅틱 ' + (bridge() ? '브릿지' : naverApp() ? '네앱' : navigator.vibrate ? '진동' : 'switch');   // 네앱 테스트용: 어느 경로가 잡혔는지 표시
+$('color').classList.toggle('on', S.color);
+$('color').onclick = () => { S.color = !S.color; localStorage.color = S.color ? '1' : '0'; $('color').classList.toggle('on', S.color); if (!S.color) for (const p of document.querySelectorAll('.stage svg path[class]')) p.style.fill = ''; };   // 끄면 재생 중인 것도 즉시 원본 색
+
+let n = 0;
+const FRAMES = { mobile: ['phone', 'phone', 852], pc: ['pcwrap', 'pc', 829], pc2: ['pc2wrap', 'pc2', 844] };   // [wrap, frame, height]
+if (!FRAMES[S.mode]) S.mode = 'mobile';
+function applyMode(){
+  const pc = S.mode !== 'mobile';
+  for (const m in FRAMES) $(FRAMES[m][0]).hidden = m !== S.mode;
+  for (const b of $('top').querySelectorAll('[data-mode]')) b.classList.toggle('on', b.dataset.mode === S.mode);
+  // 폰 프레임: 기본 360px(zoom .916), 뷰포트가 더 좁거나 낮으면(예: Galaxy S21 360×800) 여백을 남기고 축소
+  const pad = innerWidth <= 480 ? 24 : 48, full = innerWidth <= 480;
+  document.body.classList.toggle('full', full);
+  if (full) {                                      // 휴대폰: 폭 393 기준 좌표를 화면 폭에 맞춰 확대·축소하고, 높이는 화면 높이만큼
+    const z = innerWidth / 393;
+    $('phone').style.zoom = z; $('phone').style.height = innerHeight / z + 'px';
+  } else {
+    $('phone').style.zoom = Math.min(.916, (innerWidth - pad) / 393, (innerHeight - pad) / 852); $('phone').style.height = '';
+  }
+  if (pc) {                                        // 1600폭 PC 프레임을 뷰포트에 맞춰 축소 (좌표는 이미지 px 그대로). body 여백 24px씩 남김
+    const [wrap, frame, h] = FRAMES[S.mode], s = Math.min(1, (innerWidth - 48) / 1600, (innerHeight - 48) / h);
+    $(frame).style.transform = `scale(${s})`; $(wrap).style.width = 1600 * s + 'px'; $(wrap).style.height = h * s + 'px';
+  }
+  warm($(FRAMES[S.mode][0]));
+}
+for (const b of $('top').querySelectorAll('[data-mode]')) b.onclick = () => {
+  if (b.dataset.mode === S.mode) return;
+  S.mode = b.dataset.mode; localStorage.mode = S.mode; applyMode();
+  resetCount();                                    // 디바이스 전환 시 카운트 리셋 + 재생 중인 로띠 정지
+};
+function resetCount(){
+  n = 0; $('count').textContent = 0; setGauge(0);
+  window.hidePack?.();                             // 리셋·디바이스 전환 시 팩도 닫는다
+  for (const list of pools.values()) for (const it of list) if (it.busy) { it.anim.stop(); it.busy = false; it.el.style.visibility = 'hidden'; }
+}
+addEventListener('resize', applyMode); applyMode();
+
+
+// 누름 효과(프로필보기·응원하기·공유하기 공통, DS Button/Standard sm·lg): 다운에 .down(200ms→94% 또는 PC 1 넓은 버튼 97%), 업·취소·이탈에 300ms 스프링 원복. 응원하기는 게이지 불꽃 로띠도 함께 눌림
+for (const btn of document.querySelectorAll('.btn')) {
+  const fire = btn.classList.contains('cheer') ? btn.closest('.frame').querySelector('.gauge .fire') : null;
+  const down = () => { btn.classList.add('down'); fire?.classList.add('down'); }, up = () => { btn.classList.remove('down'); fire?.classList.remove('down'); };
+  btn.addEventListener('pointerdown', down);
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(ev, up);
+  btn.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) down(); });   // 키보드 활성화도 같은 Press/Release (DS 접근성)
+  btn.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') up(); });
+}
+
+for (const btn of document.querySelectorAll('.cheer')) btn.addEventListener('click', e => {
+  const frame = e.target.closest('.frame');
+  $('count').textContent = ++n;
+  if (n === PACK_AT && S.mode === 'mobile') { window.showPack ? window.showPack() : (window.packWanted = true); }   // 팩 모듈이 아직 로딩 중이면 준비되는 대로 등장
+  setGauge(n);
+  hapticTap();
+  const k = kind(n);
+  if (k === 'normal') fire(frame.querySelector('.normal'), V.normal, CAP.normal);
+  else if (k === 'combo') { fire(frame.querySelector('.combo'), V.combo, CAP.combo); }
+  else { fire(frame.querySelector('.center'), V.complete, CAP.complete); hapticBurst(); }      // 100% 달성: 컴플리트 + 콘페티 동시 재생, 중앙(PC는 핑크 컨텐츠)
+  if (n === CONFETTI_AT || k === 'complete') { fire(frame.querySelector('.confetti'), V.confetti, CAP.confetti); if (k !== 'complete') hapticBurst(); }   // 일일 달성은 콘페티만
+});
+
+// self-check
+console.assert([1,2,3].every(i => kind(i) === 'normal') && kind(4) === 'combo' && kind(8) === 'combo' && kind(25) === 'normal' && kind(40) === 'complete', 'sequence broken');
+console.assert(sw.getAttribute('switch') === '' && typeof tick === 'function', 'switch fallback broken');
+console.assert(pwm(NUDGE).reduce((x,y)=>x+y) === 210 && pwm(NUDGE).length % 2 === 0, 'pwm broken');
+console.assert(poolOf($(FRAMES[S.mode][0]).querySelector('.normal')).length === 4, 'pool warm broken');
+console.assert(NORMAL.length === 4 && COMBO.length === 4 && CONFETTI.w === 800 && COMPLETE.w === 400 && FIRE.w === 58, 'data broken');
+console.assert(Math.abs(25 / COMPLETE_AT - 0.625) < 1e-9 && document.querySelectorAll('.gauge').length === 3 && document.querySelectorAll('.gauge .pct').length === 3, 'gauge broken');
+console.assert(typeof naverPattern === 'function' && /^햅틱 (브릿지|네앱|진동|switch)$/.test($('hap').textContent), 'haptic path broken');
+console.assert(PALETTE.length === 5 && typeof recolor === 'function' && $('color').classList.contains('on') === S.color && !document.querySelector('.confetti .hl, .center .hl'), 'random color broken');
+console.assert(document.querySelectorAll('.btn').length === 9 && document.querySelectorAll('.btn.cheer').length === 3, 'buttons broken');
+</script>
+<!-- 팩 뜯기: three.js 모듈. 준비되면 window.showPack / hidePack 을 내놓는다 (위 스크립트가 50번째 클릭에 호출) -->
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+  import { createPackExperience } from './pack/pack-experience.js?v=24';
+  import { createPhotoBooth } from './pack/photo-booth.js?v=3';
+  const layer = document.getElementById('packLayer');
+  const close = layer.querySelector('.pack-close'), tray = layer.querySelector('.pack-tray');
+  const toastEl = document.querySelector('#phone > .pack-toast');
+  let toastTimer;
+  const toast = (msg) => {
+    toastEl.textContent = msg; toastEl.classList.add('on');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('on'), 2000);
+  };
+  const pack = await createPackExperience({
+    container: layer.querySelector('.pack-canvas'),
+    // 카드 단계에서 위(닫기 버튼)·아래(안내 문구 + 저장·공유 버튼)가 차지하는 높이. 카드는 그 사이 가운데에 놓인다
+    cardInsets: () => ({ top: document.body.classList.contains('full') ? 62 : 106, bottom: tray.offsetHeight + 12 }),
+    onPage: true,   // 딤 없이 프로토타입 화면 위에 바로 띄운다
+    onStage(stage) { close.hidden = stage !== 'card'; tray.classList.toggle('on', stage === 'card'); },
+  });
+  window.showPack = () => {
+    layer.hidden = false;
+    document.body.classList.add('pack-open');
+    pack.show();
+  };
+  window.hidePack = () => {
+    if (layer.hidden) return;
+    booth.close();
+    pack.hide();
+    layer.hidden = true;
+    document.body.classList.remove('pack-open');
+  };
+  close.onclick = window.hidePack;
+  // 사진찍기: 지금 나온 카드의 인물과 함께 찍는 셀카 화면
+  const boothLayer = document.getElementById('boothLayer');
+  const booth = createPhotoBooth({ root: boothLayer, toast, onClose() { boothLayer.hidden = true; } });
+  layer.querySelector('.pack-camera').onclick = () => {
+    const info = pack.cardInfo;
+    if (!info) return;
+    boothLayer.hidden = false;
+    booth.open({ cutout: info.cutout, name: info.name });
+  };
+  window.photoBooth = booth;
+  // 카드 저장하기: 지금 나온 카드 앞면을 PNG 파일로 내려받는다
+  layer.querySelector('.pack-save').onclick = async () => {
+    try { await pack.saveCard(); toast('카드를 저장했어요'); }
+    catch (err) { console.warn(err); toast('저장하지 못했어요'); }
+  };
+  // 공유하기: 기기의 공유 시트로 카드 이미지를 보낸다. 공유 시트가 없으면 이 페이지 링크를 복사한다
+  layer.querySelector('.pack-share').onclick = async () => {
+    try {
+      const how = await pack.shareCard({ title: '포토카드' });
+      if (how === 'copied') toast('링크를 복사했어요');
+    } catch (err) { console.warn(err); toast('공유하지 못했어요'); }
+  };
+  window.packExperience = pack;
+  if (window.packWanted) { window.packWanted = false; window.showPack(); }
+</script>
+</body>
+</html>
