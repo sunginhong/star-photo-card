@@ -1,5 +1,5 @@
 // 사진찍기: 포토카드 속 인물(배경을 지운 누끼)과 함께 찍는 셀카.
-//   한 컷  : 세로 사진 한 장. 인물을 끌어서 옮기고, 두 손가락(또는 휠)으로 크기를 바꿀 수 있다
+//   한 컷  : 세로 사진 한 장. 인물을 끌어서 옮길 수 있다
 //   네 컷  : 포토부스 띠지 템플릿. 칸마다 인물이 다른 자리·크기로 서 있고, 3초 간격으로 네 번 찍힌다
 //
 // 카메라 영상 위에 인물을 얹어 2D 캔버스에 합성한다.
@@ -117,7 +117,7 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
     shots: [],         // 찍힌 칸들 (캔버스)
     countdown: 0,      // 남은 초 (0 이면 세지 않는 중)
     flash: 0,          // 찍힌 순간 번쩍임
-    adjust: { dx: 0, dy: 0, scale: 1 }, // 한 컷에서 사용자가 옮긴 인물 위치·크기
+    adjust: { dx: 0, dy: 0 }, // 한 컷에서 사용자가 옮긴 인물 위치
     result: null,      // { canvas, blob, name }
     raf: 0,
   };
@@ -155,10 +155,10 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
     c.fillStyle = '#e9e6f2'; c.fillRect(0, 0, w, h);
     if (source) drawCover(c, source.el, source.w, source.h, 0, 0, w, h, source.mirror);
     if (!S.star) return;
-    const st = spec.stars[index % spec.stars.length], adj = S.mode === 'single' ? S.adjust : { dx: 0, dy: 0, scale: 1 };
+    const st = spec.stars[index % spec.stars.length], adj = S.mode === 'single' ? S.adjust : { dx: 0, dy: 0 };
     const ratio = S.star.width / S.star.height;
     const baseH = Math.min(h * st.h, (w * st.w) / ratio), baseW = baseH * ratio; // 폭이 넓은 사진(여러 명)은 폭에 맞춰 줄인다
-    const sh = baseH * adj.scale, sw = baseW * adj.scale;
+    const sh = baseH, sw = baseW;
     // 사진이 카드 가장자리에서 잘린 인물은 잘린 쪽을 칸 가장자리에 딱 붙이고(필요하면 좌우를 뒤집는다), 아니면 조금 띄운다
     const flip = S.starCut ? S.starCut !== st.side : st.side === 'left';
     const solid = !!relief?.ready; // 입체로 그릴 수 있는가 (아니면 평면 누끼)
@@ -166,7 +166,7 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
     const inset = S.starCut ? (solid ? -baseW * 0.06 : 0) : w * 0.03;
     const baseCx = st.side === 'right' ? w - inset - baseW / 2 : inset + baseW / 2;
     const baseTop = st.top != null ? h * st.top : h - baseH + (solid ? baseH * 0.04 : 0);
-    const cx = baseCx + adj.dx, top = baseTop + adj.dy - (sh - baseH) / 2;
+    const cx = baseCx + adj.dx, top = baseTop + adj.dy;
     c.save();
     c.beginPath(); c.rect(0, 0, w, h); c.clip();
     c.translate(cx, top);
@@ -247,7 +247,7 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
     count.textContent = S.mode === 'four' && S.phase === 'live' ? `${Math.min(S.index + 1, 4)} / 4` : '';
     note.textContent = S.phase === 'result' ? ''
       : !S.live ? '이 주소에서는 실시간 카메라를 열 수 없어, 버튼을 누르면 기본 카메라로 찍어 옵니다'
-      : (S.mode === 'single' ? '인물을 끌어서 옮기고, 두 손가락으로 크기를 바꿀 수 있어요' : '버튼을 누르면 3초 간격으로 네 번 찍고, 한 장으로 합쳐요')
+      : (S.mode === 'single' ? '인물을 끌어서 옮길 수 있어요' : '버튼을 누르면 3초 간격으로 네 번 찍고, 한 장으로 합쳐요')
         + (tilt.gyro ? ' · 폰을 기울이면 인물이 돌아요' : '');
   }
 
@@ -260,7 +260,7 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
   function setMode(mode) {
     if (S.mode === mode || S.countdown > 0) return;
     S.mode = mode;
-    S.adjust = { dx: 0, dy: 0, scale: 1 };
+    S.adjust = { dx: 0, dy: 0 };
     restart();
   }
 
@@ -330,17 +330,14 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
     catch (err) { console.warn(err); toast('공유하지 못했어요'); }
   };
 
-  // 한 컷: 인물을 끌어서 옮기고, 두 손가락·휠로 크기를 바꾼다
+  // 한 컷: 인물을 끌어서 옮긴다 (크기는 바꾸지 않는다)
   const touches = new Map();
-  let pinch = 0;
   const toShot = () => SHOT[S.mode].w / canvas.getBoundingClientRect().width; // 화면 px → 사진 px
   const adjustable = () => S.mode === 'single' && S.phase === 'live' && S.countdown <= 0;
-  const zoomBy = (k) => { S.adjust.scale = Math.min(2.2, Math.max(0.45, S.adjust.scale * k)); };
   canvas.addEventListener('pointerdown', (e) => {
     if (!adjustable()) return;
     try { canvas.setPointerCapture(e.pointerId); } catch { /* 캡처가 안 되는 입력도 그대로 진행 */ }
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    pinch = 0;
   });
   canvas.addEventListener('pointermove', (e) => {
     if (e.pointerType === 'mouse' && !tilt.gyro) { // 데스크톱: 마우스 위치로 돌려 본다
@@ -353,20 +350,15 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
     if (!prev || !adjustable()) return;
     const cur = { x: e.clientX, y: e.clientY };
     touches.set(e.pointerId, cur);
-    if (touches.size === 1) {
+    if (touches.size === 1) { // 한 손가락으로만 옮긴다
       const k = toShot();
       S.adjust.dx += (cur.x - prev.x) * k; S.adjust.dy += (cur.y - prev.y) * k;
-    } else if (touches.size === 2) {
-      const [a, b] = [...touches.values()], dist = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinch) zoomBy(dist / pinch);
-      pinch = dist;
     }
   });
-  const lift = (e) => { touches.delete(e.pointerId); pinch = 0; };
+  const lift = (e) => { touches.delete(e.pointerId); };
   canvas.addEventListener('pointerup', lift);
   canvas.addEventListener('pointercancel', lift);
   canvas.addEventListener('pointerleave', () => { tilt.hover = false; });
-  canvas.addEventListener('wheel', (e) => { if (adjustable()) { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.06 : 0.94); } }, { passive: false });
 
   // ───────── 카메라 ─────────
   async function startCamera() {
@@ -395,7 +387,7 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
       tilt.base = null;
       try { relief ??= createStarRelief(); } catch (err) { console.warn('3D 인물을 쓸 수 없습니다:', err.message); }
       relief?.clear();
-      S.open = true; S.cardName = name; S.star = null; S.starCut = null; S.adjust = { dx: 0, dy: 0, scale: 1 };
+      S.open = true; S.cardName = name; S.star = null; S.starCut = null; S.adjust = { dx: 0, dy: 0 };
       restart();
       cancelAnimationFrame(S.raf); S.raf = requestAnimationFrame(frame);
       loadImage(cutout).then(async (img) => {
