@@ -2,14 +2,11 @@
 //   한 컷  : 세로 사진 한 장. 인물을 끌어서 옮길 수 있다
 //   네 컷  : 포토부스 띠지 템플릿. 칸마다 인물이 다른 자리·크기로 서 있고, 3초 간격으로 네 번 찍힌다
 //
-// 카메라 영상 위에 인물을 얹어 2D 캔버스에 합성한다.
-// 인물은 깊이 맵대로 솟은 부조에 사진을 투영한 입체(star-relief.js)라, 폰을 기울이면 따라 돌며 입체로 보인다.
-// WebGL 을 쓸 수 없거나 깊이 맵이 없으면 평면 누끼 이미지를 그대로 그린다.
+// 3D 를 쓰지 않는 2D 합성이다. 카메라 영상 위에 인물 누끼 이미지를 얹어 캔버스에 그린다.
 //
 // 카메라는 https(또는 localhost)에서만 실시간으로 열린다. 그 밖의 주소에서는 기기의 기본 카메라로
 // 한 장씩 찍어 와서 합성한다(실시간 미리보기 없음).
 import { saveBlob, shareBlob } from './share.js?v=1';
-import { createStarRelief, RELIEF_MARGIN } from './star-relief.js?v=3';
 
 // 한 장(칸)의 크기와, 그 안에서 인물이 서는 자리.
 //   side: 어느 쪽에 설지 · h: 인물 키(칸 높이의 배수, 1 을 넘으면 클로즈업) · w: 인물이 차지할 수 있는 최대 폭(칸 폭의 배수)
@@ -26,8 +23,6 @@ const SHOT = {
     ],
   },
 };
-const MAX_YAW = 0.42, MAX_PITCH = 0.2;      // 3D 인물이 돌 수 있는 최대 각(라디안)
-const CELL_YAW = [-0.1, 0.16, -0.2, 0.12]; // 네 컷: 칸마다 조금씩 다른 각도로 서 있다
 const STRIP = { w: 1200, pad: 72, gap: 36, footer: 330 }; // 네 컷 띠지
 const COUNTDOWN = 3;
 
@@ -122,32 +117,6 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
     raf: 0,
   };
 
-  // ───────── 3D 인물과 기울기 ─────────
-  let relief = null; // 처음 열 때 만든다 (WebGL)
-  const tilt = { yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, base: null, gyro: false, hover: false };
-  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  function onOrient(e) { // 폰 기울기: 처음 잡은 자세를 기준으로 얼마나 기울였는지
-    if (e.gamma == null || e.beta == null) return;
-    tilt.base ??= { g: e.gamma, b: e.beta };
-    tilt.gyro = true;
-    tilt.toYaw = clamp((e.gamma - tilt.base.g) / 28, -1, 1) * MAX_YAW;
-    tilt.toPitch = clamp((e.beta - tilt.base.b) / 28, -1, 1) * MAX_PITCH;
-  }
-  function listenTilt() {
-    const DOE = window.DeviceOrientationEvent;
-    if (!DOE) return;
-    // 아이폰은 버튼을 누른 그 자리에서 허락을 받아야 한다. 거절하면 천천히 좌우로 도는 것으로 대신한다
-    if (DOE.requestPermission) DOE.requestPermission().then((r) => { if (r === 'granted') addEventListener('deviceorientation', onOrient); }).catch(() => {});
-    else addEventListener('deviceorientation', onOrient);
-  }
-  function updateTilt() {
-    if (!tilt.gyro && !tilt.hover) { // 기울기를 알 수 없는 기기: 입체가 보이도록 천천히 좌우로
-      const t = performance.now() / 1000;
-      tilt.toYaw = Math.sin(t * 1.1) * 0.26; tilt.toPitch = Math.sin(t * 0.7) * 0.05;
-    }
-    tilt.yaw += (tilt.toYaw - tilt.yaw) * 0.14; tilt.pitch += (tilt.toPitch - tilt.pitch) * 0.14;
-  }
-
   // ───────── 그리기 ─────────
   /** 한 칸: 카메라(또는 찍어 온 사진) 위에 인물을 얹는다 */
   function drawShot(c, source, index) {
@@ -161,23 +130,16 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
     const sh = baseH, sw = baseW;
     // 사진이 카드 가장자리에서 잘린 인물은 잘린 쪽을 칸 가장자리에 딱 붙이고(필요하면 좌우를 뒤집는다), 아니면 조금 띄운다
     const flip = S.starCut ? S.starCut !== st.side : st.side === 'left';
-    const solid = !!relief?.ready; // 입체로 그릴 수 있는가 (아니면 평면 누끼)
-    // 입체는 돌면 가장자리가 안쪽으로 들어오므로, 칸에 붙인 쪽은 조금 더 밖으로 밀어 틈이 보이지 않게 한다
-    const inset = S.starCut ? (solid ? -baseW * 0.06 : 0) : w * 0.03;
+    const inset = S.starCut ? 0 : w * 0.03;
     const baseCx = st.side === 'right' ? w - inset - baseW / 2 : inset + baseW / 2;
-    const baseTop = st.top != null ? h * st.top : h - baseH + (solid ? baseH * 0.04 : 0);
+    const baseTop = st.top != null ? h * st.top : h - baseH;
     const cx = baseCx + adj.dx, top = baseTop + adj.dy;
     c.save();
     c.beginPath(); c.rect(0, 0, w, h); c.clip();
     c.translate(cx, top);
     if (flip) c.scale(-1, 1);
     c.shadowColor = 'rgba(0,0,0,0.28)'; c.shadowBlur = 24; c.shadowOffsetY = 8; // 배경에서 살짝 떠 보이게
-    if (solid) {
-      const yaw = clamp(tilt.yaw + (S.mode === 'four' ? CELL_YAW[index % 4] : 0), -MAX_YAW, MAX_YAW);
-      relief.render(flip ? -yaw : yaw, tilt.pitch); // 그린 직후에 바로 옮겨야 한다 (WebGL 캔버스는 다음 프레임에 비워진다)
-      const k = 1 + RELIEF_MARGIN * 2;
-      c.drawImage(relief.canvas, (-sw * k) / 2, -sh * RELIEF_MARGIN, sw * k, sh * k);
-    } else c.drawImage(S.star, -sw / 2, 0, sw, sh);
+    c.drawImage(S.star, -sw / 2, 0, sw, sh);
     c.restore();
   }
 
@@ -220,7 +182,6 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
   function frame() {
     S.raf = requestAnimationFrame(frame);
     if (S.phase === 'result') return; // 결과는 한 번 그려 두면 된다
-    updateTilt();
     const spec = SHOT[S.mode];
     if (canvas.width !== spec.w || canvas.height !== spec.h) { canvas.width = spec.w; canvas.height = spec.h; }
     drawShot(ctx, liveSource(), S.index);
@@ -247,8 +208,7 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
     count.textContent = S.mode === 'four' && S.phase === 'live' ? `${Math.min(S.index + 1, 4)} / 4` : '';
     note.textContent = S.phase === 'result' ? ''
       : !S.live ? '이 주소에서는 실시간 카메라를 열 수 없어, 버튼을 누르면 기본 카메라로 찍어 옵니다'
-      : (S.mode === 'single' ? '인물을 끌어서 옮길 수 있어요' : '버튼을 누르면 3초 간격으로 네 번 찍고, 한 장으로 합쳐요')
-        + (tilt.gyro ? ' · 폰을 기울이면 인물이 돌아요' : '');
+      : (S.mode === 'single' ? '인물을 끌어서 옮길 수 있어요' : '버튼을 누르면 3초 간격으로 네 번 찍고, 한 장으로 합쳐요');
   }
 
   function restart() {
@@ -340,12 +300,6 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   });
   canvas.addEventListener('pointermove', (e) => {
-    if (e.pointerType === 'mouse' && !tilt.gyro) { // 데스크톱: 마우스 위치로 돌려 본다
-      const r = canvas.getBoundingClientRect();
-      tilt.hover = true;
-      tilt.toYaw = clamp(((e.clientX - r.left) / r.width - 0.5) * 2, -1, 1) * MAX_YAW;
-      tilt.toPitch = clamp(((e.clientY - r.top) / r.height - 0.5) * 2, -1, 1) * MAX_PITCH;
-    }
     const prev = touches.get(e.pointerId);
     if (!prev || !adjustable()) return;
     const cur = { x: e.clientX, y: e.clientY };
@@ -358,7 +312,6 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
   const lift = (e) => { touches.delete(e.pointerId); };
   canvas.addEventListener('pointerup', lift);
   canvas.addEventListener('pointercancel', lift);
-  canvas.addEventListener('pointerleave', () => { tilt.hover = false; });
 
   // ───────── 카메라 ─────────
   async function startCamera() {
@@ -381,21 +334,12 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
 
   const api = {
     get isOpen() { return S.open; },
-    /** @param cutout 배경 없는 인물 이미지 경로 · depth 같은 구도의 깊이 맵(있으면 3D 로 그릴 수 있다) · name 파일 이름에 쓸 카드 이름 */
-    async open({ cutout, depth = null, name = 'card' }) {
-      listenTilt(); // 기다리는 일보다 먼저: 버튼을 누른 그 자리여야 허락 창이 뜬다
-      tilt.base = null;
-      try { relief ??= createStarRelief(); } catch (err) { console.warn('3D 인물을 쓸 수 없습니다:', err.message); }
-      relief?.clear();
+    /** @param cutout 배경 없는 인물 이미지 경로 · name 파일 이름에 쓸 카드 이름 */
+    async open({ cutout, name = 'card' }) {
       S.open = true; S.cardName = name; S.star = null; S.starCut = null; S.adjust = { dx: 0, dy: 0 };
       restart();
       cancelAnimationFrame(S.raf); S.raf = requestAnimationFrame(frame);
-      loadImage(cutout).then(async (img) => {
-        if (!S.open) return;
-        S.star = img; S.starCut = cutSide(img);
-        const dimg = depth && relief ? await loadImage(depth).catch(() => null) : null;
-        if (dimg && S.open && S.star === img) relief.setStar(img, dimg);
-      }).catch((err) => console.warn(err.message));
+      loadImage(cutout).then((img) => { if (S.open) { S.star = img; S.starCut = cutSide(img); } }).catch((err) => console.warn(err.message));
       await startCamera();
       syncUi();
     },
@@ -403,11 +347,10 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
       if (!S.open) return;
       S.open = false;
       clearInterval(timer); cancelAnimationFrame(S.raf);
-      removeEventListener('deviceorientation', onOrient);
       stopCamera();
       onClose();
     },
-    debug: { S, capture, setMode, SHOT, tilt, get relief() { return relief; } },
+    debug: { S, capture, setMode, SHOT },
   };
   return api;
 }

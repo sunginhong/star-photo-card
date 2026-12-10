@@ -394,8 +394,8 @@ console.assert(document.querySelectorAll('.btn').length === 9 && document.queryS
 } }
 </script>
 <script type="module">
-  import { createPackExperience } from './pack/pack-experience.js?v=26';
-  import { createPhotoBooth } from './pack/photo-booth.js?v=8';
+  import { createPackExperience } from './pack/pack-experience.js?v=27';
+  import { createPhotoBooth } from './pack/photo-booth.js?v=9';
   const layer = document.getElementById('packLayer');
   const close = layer.querySelector('.pack-close'), tray = layer.querySelector('.pack-tray');
   const toastEl = document.querySelector('#phone > .pack-toast');
@@ -432,7 +432,7 @@ console.assert(document.querySelectorAll('.btn').length === 9 && document.queryS
     if (!info) return;
     boothLayer.hidden = false;
     pack.pause(); // 사진찍기가 화면을 덮는 동안 카드 그리기는 쉰다
-    booth.open({ cutout: info.cutout, depth: info.cutoutDepth, name: info.name });
+    booth.open({ cutout: info.cutout, name: info.name });
   };
   window.photoBooth = booth;
   // 카드 저장하기: 지금 나온 카드 앞면을 PNG 파일로 내려받는다

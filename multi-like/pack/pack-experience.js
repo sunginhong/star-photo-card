@@ -50,7 +50,7 @@ const CARD_IMAGES = [
   { file: 'card-07.jpg', focusX: 0.68 },
 ].map((c) => {
   const name = c.file.replace(/\.\w+$/, '');
-  return { ...c, name, url: asset(`./assets/cards/${c.file}`), depth: asset(`./assets/depth/${name}.png`), cutout: asset(`./assets/cutouts/${name}.png`), cutoutDepth: asset(`./assets/cutouts/${name}-depth.png`) };
+  return { ...c, name, url: asset(`./assets/cards/${c.file}`), depth: asset(`./assets/depth/${name}.png`), cutout: asset(`./assets/cutouts/${name}.png`) };
 });
 
 const easeOutCubic = (x) => 1 - (1 - x) ** 3;
@@ -533,7 +533,7 @@ export async function createPackExperience({ container, onStage = () => {}, card
       setStage('hidden');
     },
     cardImage,
-    /** 지금 나온 카드의 정보: { name, url, cutout(배경 없는 인물 이미지 경로), cutoutDepth(그 깊이 맵), ... } */
+    /** 지금 나온 카드의 정보: { name, url, cutout(배경 없는 인물 이미지 경로), ... } */
     get cardInfo() { return cardArts[cardIndex]?.info ?? null; },
     /** 지금 나온 카드를 PNG 파일로 내려받는다 */
     async saveCard() {
