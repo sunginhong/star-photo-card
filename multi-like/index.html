@@ -121,9 +121,6 @@
   /* ── 사진찍기 (포토카드 속 인물과 셀카): 화면을 덮는 별도 모드 ── */
   #boothLayer{position:absolute;inset:0;z-index:12;display:flex;flex-direction:column;background:#0f0f0f;color:#fff}
   .booth-top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:60px 16px 10px}
-  .booth-right{justify-self:end;display:flex;align-items:center;gap:10px}
-  .booth-3d{width:44px;height:36px;padding:0;border:0;border-radius:10px;background:#1f1f1f;color:#8a8a8a;font-size:13px;font-weight:800;letter-spacing:.02em;cursor:pointer}
-  .booth-3d.on{background:#ff6bc7;color:#0f0f0f}
   body.full .booth-top{padding-top:14px}
   .booth-btn{display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:0;border-radius:14px;background:#1f1f1f;color:#ff6bc7;cursor:pointer;transition:transform 300ms cubic-bezier(0.34, 1.5, 0.54, 1);touch-action:manipulation}
   .booth-btn:active{transform:scale(.92);transition:transform 200ms cubic-bezier(0.33, 1, 0.68, 1)}
@@ -131,7 +128,7 @@
   .booth-modes{display:flex;gap:4px;padding:4px;border-radius:14px;background:#1f1f1f}
   .booth-modes button{display:flex;align-items:center;justify-content:center;width:48px;height:36px;padding:0;border:0;border-radius:10px;background:transparent;color:#8a8a8a;cursor:pointer}
   .booth-modes button.on{background:#ff6bc7;color:#0f0f0f}
-  .booth-count{text-align:right;font-size:14px;font-weight:700;color:#ff6bc7;font-variant-numeric:tabular-nums}
+  .booth-count{justify-self:end;text-align:right;font-size:14px;font-weight:700;color:#ff6bc7;font-variant-numeric:tabular-nums}
   .booth-stage{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:4px 16px}
   .booth-view{max-width:100%;max-height:100%;border-radius:14px;background:#1f1f1f;touch-action:none}
   /* 네 컷: 찍은 칸이 하나씩 채워지는 작은 띠지 */
@@ -397,8 +394,8 @@ console.assert(document.querySelectorAll('.btn').length === 9 && document.queryS
 } }
 </script>
 <script type="module">
-  import { createPackExperience } from './pack/pack-experience.js?v=25';
-  import { createPhotoBooth } from './pack/photo-booth.js?v=6';
+  import { createPackExperience } from './pack/pack-experience.js?v=26';
+  import { createPhotoBooth } from './pack/photo-booth.js?v=7';
   const layer = document.getElementById('packLayer');
   const close = layer.querySelector('.pack-close'), tray = layer.querySelector('.pack-tray');
   const toastEl = document.querySelector('#phone > .pack-toast');

@@ -2,9 +2,9 @@
 //   한 컷  : 세로 사진 한 장. 인물을 끌어서 옮기고, 두 손가락(또는 휠)으로 크기를 바꿀 수 있다
 //   네 컷  : 포토부스 띠지 템플릿. 칸마다 인물이 다른 자리·크기로 서 있고, 3초 간격으로 네 번 찍힌다
 //
-// 카메라 영상 위에 인물을 얹어 2D 캔버스에 합성한다. 인물은 두 가지로 그릴 수 있다.
-//   2D : 누끼 이미지를 그대로
-//   3D : 깊이 맵대로 솟은 부조에 사진을 투영 (star-relief.js). 폰을 기울이면 인물이 따라 돌며 입체로 보인다
+// 카메라 영상 위에 인물을 얹어 2D 캔버스에 합성한다.
+// 인물은 깊이 맵대로 솟은 부조에 사진을 투영한 입체(star-relief.js)라, 폰을 기울이면 따라 돌며 입체로 보인다.
+// WebGL 을 쓸 수 없거나 깊이 맵이 없으면 평면 누끼 이미지를 그대로 그린다.
 //
 // 카메라는 https(또는 localhost)에서만 실시간으로 열린다. 그 밖의 주소에서는 기기의 기본 카메라로
 // 한 장씩 찍어 와서 합성한다(실시간 미리보기 없음).
@@ -83,10 +83,7 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
         <button data-mode="single" aria-label="한 컷" title="한 컷">${svg('single')}</button>
         <button data-mode="four" aria-label="네 컷" title="네 컷">${svg('four')}</button>
       </div>
-      <div class="booth-right">
-        <span class="booth-count"></span>
-        <button class="booth-3d" aria-label="입체 인물" title="입체 인물" aria-pressed="true">3D</button>
-      </div>
+      <span class="booth-count"></span>
     </div>
     <div class="booth-stage">
       <canvas class="booth-view"></canvas>
@@ -115,7 +112,6 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
     stream: null,
     star: null,        // 인물 누끼 이미지
     starCut: null,     // 누끼가 사진 가장자리에서 잘린 쪽 ('left' | 'right' | null)
-    relief: true,      // 인물을 입체(3D)로 그릴지
     cardName: 'card',
     index: 0,          // 지금 찍는 칸
     shots: [],         // 찍힌 칸들 (캔버스)
@@ -165,7 +161,7 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
     const sh = baseH * adj.scale, sw = baseW * adj.scale;
     // 사진이 카드 가장자리에서 잘린 인물은 잘린 쪽을 칸 가장자리에 딱 붙이고(필요하면 좌우를 뒤집는다), 아니면 조금 띄운다
     const flip = S.starCut ? S.starCut !== st.side : st.side === 'left';
-    const solid = S.relief && relief?.ready;
+    const solid = !!relief?.ready; // 입체로 그릴 수 있는가 (아니면 평면 누끼)
     // 입체는 돌면 가장자리가 안쪽으로 들어오므로, 칸에 붙인 쪽은 조금 더 밖으로 밀어 틈이 보이지 않게 한다
     const inset = S.starCut ? (solid ? -baseW * 0.06 : 0) : w * 0.03;
     const baseCx = st.side === 'right' ? w - inset - baseW / 2 : inset + baseW / 2;
@@ -247,13 +243,12 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
     root.dataset.phase = S.phase;
     root.dataset.mode = S.mode;
     for (const b of root.querySelectorAll('.booth-modes button')) b.classList.toggle('on', b.dataset.mode === S.mode);
-    $('.booth-3d').classList.toggle('on', S.relief); $('.booth-3d').setAttribute('aria-pressed', S.relief);
     slots.forEach((el, i) => { el.classList.toggle('done', i < S.shots.length); el.classList.toggle('now', S.phase === 'live' && i === S.index); });
     count.textContent = S.mode === 'four' && S.phase === 'live' ? `${Math.min(S.index + 1, 4)} / 4` : '';
     note.textContent = S.phase === 'result' ? ''
       : !S.live ? '이 주소에서는 실시간 카메라를 열 수 없어, 버튼을 누르면 기본 카메라로 찍어 옵니다'
       : (S.mode === 'single' ? '인물을 끌어서 옮기고, 두 손가락으로 크기를 바꿀 수 있어요' : '버튼을 누르면 3초 간격으로 네 번 찍고, 한 장으로 합쳐요')
-        + (S.relief ? (tilt.gyro ? ' · 폰을 기울이면 인물이 돌아요' : '') : '');
+        + (tilt.gyro ? ' · 폰을 기울이면 인물이 돌아요' : '');
   }
 
   function restart() {
@@ -309,7 +304,6 @@ export function createPhotoBooth({ root, toast = () => {}, onClose = () => {} })
   // ───────── 입력 ─────────
   $('.booth-back').onclick = () => api.close();
   for (const b of root.querySelectorAll('.booth-modes button')) b.onclick = () => setMode(b.dataset.mode);
-  $('.booth-3d').onclick = () => { if (S.countdown <= 0) { S.relief = !S.relief; syncUi(); } };
   $('.booth-shutter').onclick = () => {
     if (S.phase !== 'live' || S.countdown > 0) return;
     if (S.live) startCountdown();

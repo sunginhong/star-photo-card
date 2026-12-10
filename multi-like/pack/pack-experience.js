@@ -292,6 +292,7 @@ export async function createPackExperience({ container, onStage = () => {}, card
   const controls = new OrbitControls(camera, dom);
   controls.enableDamping = true;
   controls.enablePan = false;
+  controls.enableZoom = false;   // 카드는 돌리기만 한다 (확대·축소 없음)
 
   // ───────── 단계 진행 ─────────
   /** 등장: 화면 아래에서 한 바퀴 돌며 올라온다 */
