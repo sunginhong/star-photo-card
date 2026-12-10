@@ -5,12 +5,14 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createPrismMaterial } from './prism-material.js?v=8';
 import { makeFrontArt, makeBackArt, makeHoloMask } from './placeholder-art.js?v=7';
 import { loadCardFront } from './card-art.js?v=8';
-import { createPackMaterials, MAX_PATH_POINTS } from './pack-material.js?v=8';
-import { makePackFront, makePackBack, makePackBump } from './pack-art.js?v=7';
+import { createPackMaterials, MAX_PATH_POINTS } from './pack-material.js?v=9';
+import { makePackFront, makePackBack, makePackBump } from './pack-art.js?v=8';
 import { TearPath } from './tear-path.js?v=8';
-import { RevealFx } from './fx.js?v=8';
+import { RevealFx } from './fx.js?v=9';
 import { Sparkles, TearGuide, createShadow } from './ambient.js?v=6';
-import { Sfx } from './audio.js?v=8';
+import { Sfx } from './audio.js?v=9';
+import { createBooCards } from './boo-art.js?v=1';
+import { TearLight } from './tear-light.js?v=1';
 import { saveBlob, shareBlob } from './share.js?v=1';
 
 /**
@@ -70,8 +72,11 @@ const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t
  * @param cardInsets  카드 단계에서 위·아래로 다른 화면 요소(닫기 버튼, 안내 문구, 저장·공유 버튼)가 차지하는 높이(px, container 기준)를
  *                    돌려주는 함수. 카드는 그 사이 남는 공간의 가운데에 놓인다
  * @param onPage      어두운 배경 없이 다른 화면 위에 바로 띄울 때 true. 뒤에 부드러운 그림자를 깔고, 남는 후광은 없앤다
+ * @param theme       'star' 연예인 사진 카드 · 'tour' 맛집 투어(마스코트 부가 가게 종류별 옷을 입은 카드, 찢는 틈에서 빛이 샌다)
+ * @param specialChance  맛집 투어에서 스페셜 카드가 나올 확률(0~1). 실제로는 선착순 100장이지만 프로토타입에서는 확률로 흉내 낸다
  */
-export async function createPackExperience({ container, onStage = () => {}, cardInsets = () => ({ top: 0, bottom: 0 }), onPage = false }) {
+export async function createPackExperience({ container, onStage = () => {}, cardInsets = () => ({ top: 0, bottom: 0 }), onPage = false, theme = 'star', specialChance = 0 }) {
+  const tour = theme === 'tour';
   // ───────── 기본 장면 ─────────
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -126,6 +131,10 @@ export async function createPackExperience({ container, onStage = () => {}, card
     shift: 0,        // 카드 단계에서 보이는 중심을 옮긴 정도 (0~1)
     float: 0,        // 둥둥 떠 있는 정도 (0~1)
     idle: 0,         // 둥둥·반짝이용 시계
+    special: false,  // 이번 팩에 스페셜 카드가 들었는가 (뜯기 전에는 겉으로 드러나지 않는다)
+    goldCue: false,  // 찢는 틈의 빛이 금빛으로 물들기 시작했는가
+    gold: 0,         // 금빛으로 물든 정도 (0~1)
+    flare: 0,        // 물드는 순간의 번쩍임
   };
   const setStage = (stage) => { S.stage = stage; S.t = 0; onStage(stage); };
   const tear = new TearPath(HW, HH, MAX_PATH_POINTS);
@@ -140,7 +149,8 @@ export async function createPackExperience({ container, onStage = () => {}, card
   const [packObj, cardObj, loadedArts] = await Promise.all([
     loader.loadAsync(asset('./models/pack.obj')),
     loader.loadAsync(asset('./models/card.obj')),
-    Promise.all(CARD_IMAGES.map((c) => loadCardFront(c.url, c).then((art) => ({ ...art, info: c })).catch((err) => { console.warn(err.message); return null; }))),
+    tour ? createBooCards()
+      : Promise.all(CARD_IMAGES.map((c) => loadCardFront(c.url, c).then((art) => ({ ...art, info: c })).catch((err) => { console.warn(err.message); return null; }))),
   ]);
   const cardArts = loadedArts.filter(Boolean);
   if (!cardArts.length) cardArts.push({ map: makeFrontArt(), holoMask: makeHoloMask() }); // 사진이 하나도 없으면 임시 그래픽
@@ -161,7 +171,7 @@ export async function createPackExperience({ container, onStage = () => {}, card
 
   // 팩: 같은 형상을 찢는 선의 왼쪽(plus)·오른쪽(minus) 조각으로 두 번 그린다
   const packMats = createPackMaterials({
-    frontMap: makePackFront(), backMap: makePackBack(), bumpMap: makePackBump(), halfH: HH,
+    frontMap: makePackFront(theme), backMap: makePackBack(), bumpMap: makePackBump(), halfH: HH,
   });
   const U = packMats.uniforms;
   U.uPath.value = tear.flat;
@@ -186,13 +196,22 @@ export async function createPackExperience({ container, onStage = () => {}, card
   const sparkles = new Sparkles(scene);
   const shadow = onPage ? createShadow(scene) : null;
   const guide = new TearGuide(pack, { halfW: HW, halfH: HH, lineY: HH - 0.9 });
+  const light = tour ? new TearLight(pack, MAX_PATH_POINTS) : null; // 찢는 틈에서 새는 빛
   const sfx = new Sfx();
 
-  /** 다음 팩에 들어갈 카드를 랜덤으로 고른다 (직전과 같은 사진은 피한다) */
-  function pickCard() {
+  /** 다음 팩에 들어갈 카드를 랜덤으로 고른다 (직전과 같은 사진은 피한다). want 가 있으면 그 종류(맛집 투어의 가게 종류)의 카드로 정한다 */
+  function pickCard(want) {
     let i = Math.floor(Math.random() * cardArts.length);
     if (cardArts.length > 1 && i === cardIndex) i = (i + 1 + Math.floor(Math.random() * (cardArts.length - 1))) % cardArts.length;
+    const wanted = want ? cardArts.findIndex((a) => a.info?.outfit === want) : -1;
+    if (wanted >= 0) i = wanted;
     cardIndex = i;
+    made = { index: -1, promise: null };
+    S.special = tour && Math.random() < specialChance;
+    if (tour) { // 스페셜 여부와 일련번호는 팩마다 새로 정해지므로 카드를 다시 그린다
+      cardArts[i].paint({ special: S.special, serial: 1 + Math.floor(Math.random() * 100) });
+      for (const tex of [cardArts[i].map, cardArts[i].holoMask, cardArts[i].depthMap]) renderer.initTexture(tex);
+    }
     cardMats.front.map = cardArts[i].map;
     holo.uHoloMask.value = cardArts[i].holoMask;
     holo.uDepthMap.value = cardArts[i].depthMap ?? null;
@@ -200,9 +219,11 @@ export async function createPackExperience({ container, onStage = () => {}, card
   }
 
   /** 밀봉된 새 팩 상태로 되돌린다 */
-  function resetPack() {
-    pickCard();
-    Object.assign(S, { drag: null, vel: 0, coast: 0, prevLen: 0, burstDone: false, flip: 0, float: 0 });
+  function resetPack(want) {
+    pickCard(want);
+    Object.assign(S, { drag: null, vel: 0, coast: 0, prevLen: 0, burstDone: false, flip: 0, float: 0, goldCue: false, gold: 0, flare: 0 });
+    light?.reset(); U.uGlowAmt.value = 0;
+    fx.setGold(S.special);
     floater.position.set(0, 0, 0); floater.rotation.set(0, 0, 0);
     guide.reset();
     tear.reset();
@@ -215,7 +236,7 @@ export async function createPackExperience({ container, onStage = () => {}, card
     }
     pack.visible = true; pack.position.set(0, 0, 0); pack.rotation.set(0, 0, 0); pack.scale.setScalar(1);
     pack.add(card); card.position.set(0, 0, 0); card.rotation.set(0, 0, 0); card.scale.setScalar(1);
-    holo.uIntensity.value = 1;
+    holo.uIntensity.value = holoRest();
     fx.reset();
     camera.position.set(0, 0, packDist());
     setShift(0);
@@ -354,7 +375,24 @@ export async function createPackExperience({ container, onStage = () => {}, card
     pack.position.y += (d.y * pull * 0.3 - pack.position.y) * k;
     pack.rotation.z += (-d.x * pull * 0.05 - pack.rotation.z) * k;
 
+    if (light) updateLight(dt);
     if (tear.done) startReveal();
+  }
+
+  /** 찢는 틈의 빛. 처음에는 누구나 흰빛이고, 스페셜이 든 팩은 절반쯤 찢었을 때 금빛으로 물든다 */
+  function updateLight(dt) {
+    if (S.special && !S.goldCue && tear.dir && tear.len > 0) {
+      // 얼마나 찢었나: 지금 방향으로 계속 갔을 때 반대편 가장자리까지 남은 거리로 가늠한다
+      const edge = tear.exitPoint(tear.tip, { x: tear.tip.x + tear.dir.x * 100, y: tear.tip.y + tear.dir.y * 100 });
+      const left = Math.hypot(edge.x - tear.tip.x, edge.y - tear.tip.y);
+      if (tear.len / (tear.len + left) > 0.45) { S.goldCue = true; S.flare = 1; sfx.shimmer(); }
+    }
+    S.gold += ((S.goldCue ? 1 : 0) - S.gold) * Math.min(1, dt * 4);
+    S.flare *= Math.exp(-3.5 * dt);
+    const level = smooth(0.05, 1.0, tear.len);
+    light.update(tear, { level, open: smooth(0.2, 3.5, tear.len), gold: S.gold, flare: S.flare });
+    TearLight.colorFor(S.gold, U.uGlow.value); // 은박의 찢긴 가장자리와 안쪽 면도 같은 색 빛을 받는다
+    U.uGlowAmt.value = level * (1 + 0.6 * S.flare);
   }
 
   function startReveal() {
@@ -391,6 +429,10 @@ export async function createPackExperience({ container, onStage = () => {}, card
   function updateReveal(dt) {
     const t = (S.t += dt);
     U.uFree.value = clamp01(t / 0.12);
+    if (light) { // 조각이 날아가며 빛도 꺼진다
+      light.update(tear, { level: 1 - clamp01(t / 0.2), open: 1, gold: S.gold });
+      U.uGlowAmt.value = 1 - clamp01(t / 0.5);
+    }
 
     let anyVisible = false;
     for (const side of SIDES) {
@@ -417,7 +459,7 @@ export async function createPackExperience({ container, onStage = () => {}, card
       fx.burst();
       sfx.reveal();
     }
-    holo.uIntensity.value = 1 + (S.burstDone ? 1.8 * Math.exp(-(t - 0.45) * 2.5) : 0);
+    holo.uIntensity.value = holoRest() + (S.burstDone ? 1.8 * Math.exp(-(t - 0.45) * 2.5) : 0);
 
     // 카메라는 정면으로 돌아오며 카드 크기에 맞춘다
     const c = easeInOutCubic(clamp01((t - 0.1) / 1.0));
@@ -442,8 +484,10 @@ export async function createPackExperience({ container, onStage = () => {}, card
     S.t += dt;
     card.position.y = Math.sin(S.t * 1.6) * 0.1;
     card.rotation.y += (S.flip - card.rotation.y) * Math.min(1, dt * 6);
-    holo.uIntensity.value += (1 - holo.uIntensity.value) * Math.min(1, dt * 3);
+    holo.uIntensity.value += (holoRest() - holo.uIntensity.value) * Math.min(1, dt * 3);
   }
+  /** 프리즘의 평소 세기. 스페셜 카드는 조금 더 강하다 */
+  function holoRest() { return S.special ? 1.5 : 1; }
 
   /** 늘 살아 있는 것들: 둥둥 떠 있기, 뜯는 곳 안내, 주변 반짝이, 뒤 그림자 */
   function updateAmbient(dt) {
@@ -512,10 +556,13 @@ export async function createPackExperience({ container, onStage = () => {}, card
 
   return {
     get stage() { return S.stage; },
-    /** 밀봉된 새 팩이 화면 아래에서 한 바퀴 돌며 올라온다. 사용자 입력(클릭) 안에서 부르면 소리도 난다 */
-    show() {
+    /**
+     * 밀봉된 새 팩이 화면 아래에서 한 바퀴 돌며 올라온다. 사용자 입력(클릭) 안에서 부르면 소리도 난다.
+     * @param card 맛집 투어에서 이 팩에 들어갈 카드의 가게 종류('chinese' · 'korean' · 'japanese'). 없으면 랜덤
+     */
+    show({ card } = {}) {
       resize();
-      resetPack();
+      resetPack(card);
       updateEnterStart();
       setStage('enter');
       sfx.ensure();
@@ -523,6 +570,8 @@ export async function createPackExperience({ container, onStage = () => {}, card
       clock.getDelta();
       renderer.setAnimationLoop(frame);
     },
+    /** 소리를 미리 켠다. 팩이 사용자 입력과 떨어진 시점에 등장할 때(예: 영수증 확인이 끝난 뒤), 그 전의 버튼 클릭 안에서 불러 둔다 */
+    unlockAudio() { sfx.ensure(); },
     /** 다른 화면이 위를 덮는 동안 그리기를 멈춘다 / 다시 그린다 (상태는 그대로) */
     pause() { renderer.setAnimationLoop(null); },
     resume() { if (S.stage !== 'hidden') { clock.getDelta(); renderer.setAnimationLoop(frame); } },
@@ -533,7 +582,7 @@ export async function createPackExperience({ container, onStage = () => {}, card
       setStage('hidden');
     },
     cardImage,
-    /** 지금 나온 카드의 정보: { name, url, cutout(배경 없는 인물 이미지 경로), ... } */
+    /** 지금 나온 카드의 정보: { name, cutout(배경 없는 인물 이미지 경로), ... }. 맛집 투어 카드는 special · serial 도 있다 */
     get cardInfo() { return cardArts[cardIndex]?.info ?? null; },
     /** 지금 나온 카드를 PNG 파일로 내려받는다 */
     async saveCard() {
@@ -562,7 +611,8 @@ export async function createPackExperience({ container, onStage = () => {}, card
     ctx.roundRect(0, 0, c.width, c.height, c.width * (0.3 / CARD.w)); // 카드 모델의 모서리 반지름과 같은 비율
     ctx.clip();
     ctx.drawImage(src, 0, 0);
-    const name = `photocard-${String(cardIndex + 1).padStart(2, '0')}.png`;
+    const info = cardArts[cardIndex].info;
+    const name = tour ? `${info.name}${info.special ? `-special-${String(info.serial).padStart(3, '0')}` : ''}.png` : `photocard-${String(cardIndex + 1).padStart(2, '0')}.png`;
     return new Promise((resolve, reject) => c.toBlob((blob) => (blob ? resolve({ blob, name }) : reject(new Error('카드 이미지를 만들지 못했습니다'))), 'image/png'));
   }
 

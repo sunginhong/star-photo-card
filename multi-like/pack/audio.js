@@ -66,6 +66,21 @@ export class Sfx {
     this.burst({ dur: 0.22, from: 900, to: 3600, gain: 0.1 });
   }
 
+  /** 찢는 틈의 빛이 금빛으로 물드는 순간: 높은 음 두 개가 짧게 반짝인다 */
+  shimmer() {
+    if (!this.ctx || this.muted) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    [1568, 2349.3].forEach((freq, i) => {
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = freq;
+      const g = ctx.createGain(); const st = t + i * 0.07;
+      g.gain.setValueAtTime(0, st);
+      g.gain.linearRampToValueAtTime(0.12, st + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, st + 0.7);
+      o.connect(g).connect(this.master);
+      o.start(st); o.stop(st + 0.75);
+    });
+  }
+
   /** 마지막에 조각이 떨어져 나가는 소리 */
   rip() { this.burst({ dur: 0.18, from: 7000, to: 1500, gain: 0.6 }); }
 

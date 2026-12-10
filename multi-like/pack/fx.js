@@ -76,6 +76,17 @@ export class RevealFx {
     this.t = -1;
   }
 
+  /** 등장 효과의 색조: 스페셜 카드는 금빛, 아니면 무지갯빛 */
+  setGold(gold) {
+    const col = this.sparks.geometry.attributes.color, color = new THREE.Color();
+    for (let i = 0; i < this.count; i++) {
+      if (gold) color.setHSL(0.09 + Math.random() * 0.06, 1, 0.6 + Math.random() * 0.25); else color.setHSL(Math.random(), 0.9, 0.75);
+      col.setXYZ(i, color.r, color.g, color.b);
+    }
+    col.needsUpdate = true;
+    for (const o of [this.halo, this.rays, this.flash]) o.material.color.set(gold ? 0xffd27a : 0xffffff);
+  }
+
   reset() {
     this.t = -1;
     for (const o of [this.halo, this.rays, this.flash, this.sparks]) { o.visible = false; o.material.opacity = 0; }

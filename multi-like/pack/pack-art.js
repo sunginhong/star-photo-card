@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drawBoo } from './boo-art.js?v=1';
 
 // 팩에 입히는 임시 그래픽. 실제 디자인이 생기면 이미지 파일로 바꿔 끼우면 된다.
 // 캔버스 비율은 팩(6.6 x 11.6cm)과 같고, 위아래 90px 이 압착부다.
@@ -41,7 +42,58 @@ function pill(ctx, cx, cy, w, h) {
   ctx.beginPath(); ctx.roundRect(cx - w / 2, cy - h / 2, w, h, h / 2);
 }
 
-export function makePackFront() {
+const KO = '"Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", -apple-system, sans-serif';
+
+/** 맛집 투어 팩: 부가 동그란 창으로 내다본다. 안에 든 카드가 스페셜인지는 겉에서 알 수 없다 */
+function makeTourFront() {
+  const [c, ctx] = canvas();
+  const ink = '#1c0f52';
+  const g = ctx.createLinearGradient(0, CRIMP, W, H - CRIMP);
+  g.addColorStop(0, '#3fe0a0'); g.addColorStop(0.55, '#2fc9c0'); g.addColorStop(1, '#3aa0ff');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+  ctx.save(); ctx.translate(W / 2, 660);
+  for (let i = 0; i < 24; i++) {
+    ctx.rotate((Math.PI * 2) / 24);
+    ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.04)';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-70, -900); ctx.lineTo(70, -900); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+
+  // 동그란 창 속의 부
+  ctx.save();
+  ctx.beginPath(); ctx.arc(W / 2, 670, 200, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffe14a'; ctx.fill();
+  ctx.clip();
+  ctx.translate(W / 2, 800); ctx.scale(0.82, 0.82); drawBoo(ctx);
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(W / 2, 670, 200, 0, Math.PI * 2);
+  ctx.lineWidth = 14; ctx.strokeStyle = '#fff'; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  [[96, 500, 22], [570, 470, 28], [84, 860, 26], [580, 880, 18]].forEach(([x, y, r]) => { star(ctx, x, y, r, 4, 0.3); ctx.fill(); });
+
+  ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+  ctx.font = `900 124px ${KO}`;
+  ctx.lineWidth = 26; ctx.strokeStyle = ink; ctx.strokeText('맛집 투어', W / 2, 310);
+  ctx.fillStyle = '#fff'; ctx.fillText('맛집 투어', W / 2, 310);
+  pill(ctx, W / 2, 380, 300, 56); ctx.fillStyle = ink; ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = `800 30px ${KO}`;
+  ctx.fillText('방문 인증 카드 팩', W / 2, 391);
+
+  pill(ctx, W / 2, 965, 440, 68); ctx.fillStyle = '#ffe14a'; ctx.fill();
+  ctx.lineWidth = 6; ctx.strokeStyle = ink; ctx.stroke();
+  ctx.fillStyle = ink; ctx.font = `800 32px ${KO}`;
+  ctx.fillText('스페셜 카드 선착순 100장', W / 2, 977);
+  ctx.fillStyle = '#fff'; ctx.font = `700 24px ${KO}`;
+  ctx.fillText('카드 1장이 들어 있어요', W / 2, 1040);
+
+  crimpBands(ctx);
+  return toTexture(c);
+}
+
+/** @param theme 'tour' 면 맛집 투어 팩, 아니면 프리즘 포토카드 팩 */
+export function makePackFront(theme) {
+  if (theme === 'tour') return makeTourFront();
   const [c, ctx] = canvas();
   const g = ctx.createLinearGradient(0, CRIMP, W, H - CRIMP);
   g.addColorStop(0, '#ff4f9a'); g.addColorStop(0.5, '#8b4dff'); g.addColorStop(1, '#22b8ff');

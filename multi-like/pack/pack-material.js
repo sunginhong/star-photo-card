@@ -14,6 +14,7 @@ import * as THREE from 'three';
  *   uLen    전체 길이
  *   uChord  시작점→끝점 방향
  *   uFree   0→1: 다 찢긴 뒤 조각 전체가 통째로 움직이게 함
+ *   uGlow / uGlowAmt  봉투 안에서 새어 나오는 빛의 색과 세기(0 이면 없음). 찢긴 가장자리와 젖혀진 안쪽 면이 그 빛을 받는다
  * 쪽별 uniform (sides.plus / sides.minus)
  *   uAlpha  평면 안에서 벌어지는 각,  uBeta  앞으로 젖혀지는 각
  */
@@ -65,6 +66,8 @@ export function createPackMaterials({ frontMap, backMap, bumpMap, halfH }) {
     uChord: { value: new THREE.Vector2(1, 0) },
     uFree: { value: 0 },
     uHalfH: { value: halfH },
+    uGlow: { value: new THREE.Color(1, 1, 1) },
+    uGlowAmt: { value: 0 },
   };
 
   const makeSide = (side) => {
@@ -125,6 +128,8 @@ transformed = tearPos;`);
           .replace('#include <common>', `#include <common>
 ${TEAR_GLSL}
 uniform float uHalfH;
+uniform vec3 uGlow;
+uniform float uGlowAmt;
 varying vec2 vPack;
 float tearJag(float s) { // 찢긴 단면의 삐뚤빼뚤함
   return 0.045 * sin(s * 9.0) + 0.03 * sin(s * 23.0 + 1.3)
@@ -142,9 +147,13 @@ if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.80, 0.82, 0.86); // 봉투 안쪽
 // 찢긴 단면은 하얗게 일어난다
 float tornHere = step(0.001, uLen - tearQ.y);
 float fringe = (1.0 - smoothstep(0.0, 0.05, abs(tearSd))) * tornHere;
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95), fringe * 0.85);`);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95), fringe * 0.85);`)
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+// 안에서 새는 빛: 찢긴 가장자리에 가까울수록 밝고, 젖혀진 안쪽 면은 통째로 받는다
+float glowEdge = exp(-abs(tearSd) * 2.4) * tornHere;
+totalEmissiveRadiance += uGlow * uGlowAmt * (gl_FrontFacing ? 0.75 * glowEdge : 0.3 + 0.9 * glowEdge);`);
       };
-      m.customProgramCacheKey = () => 'foil-pack-freepath-v2';
+      m.customProgramCacheKey = () => 'foil-pack-freepath-v3';
       return m;
     };
     return { front: make(frontMap), back: make(backMap), uniforms: own };
