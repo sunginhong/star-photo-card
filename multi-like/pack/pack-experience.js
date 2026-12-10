@@ -12,7 +12,7 @@ import { RevealFx } from './fx.js?v=9';
 import { Sparkles, TearGuide, createShadow } from './ambient.js?v=6';
 import { Sfx } from './audio.js?v=9';
 import { createBooCards } from './boo-art.js?v=1';
-import { TearLight } from './tear-light.js?v=1';
+import { TearLight } from './tear-light.js?v=4';
 import { saveBlob, shareBlob } from './share.js?v=1';
 
 /**
@@ -196,7 +196,7 @@ export async function createPackExperience({ container, onStage = () => {}, card
   const sparkles = new Sparkles(scene);
   const shadow = onPage ? createShadow(scene) : null;
   const guide = new TearGuide(pack, { halfW: HW, halfH: HH, lineY: HH - 0.9 });
-  const light = tour ? new TearLight(pack, MAX_PATH_POINTS) : null; // 찢는 틈에서 새는 빛
+  const light = tour ? new TearLight(pack, MAX_PATH_POINTS, { halfW: HW, halfH: HH, cardHalfW: CARD.w / 2, cardHalfH: CARD.h / 2 }) : null; // 찢는 틈에서 새는 빛
   const sfx = new Sfx();
 
   /** 다음 팩에 들어갈 카드를 랜덤으로 고른다 (직전과 같은 사진은 피한다). want 가 있으면 그 종류(맛집 투어의 가게 종류)의 카드로 정한다 */
