@@ -78,7 +78,7 @@ const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t
 export async function createPackExperience({ container, onStage = () => {}, cardInsets = () => ({ top: 0, bottom: 0 }), onPage = false, theme = 'star', specialChance = 0 }) {
   const tour = theme === 'tour';
   // ───────── 기본 장면 ─────────
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = THREE.NeutralToneMapping; // 사진 색을 바래지 않게 유지
@@ -139,6 +139,7 @@ export async function createPackExperience({ container, onStage = () => {}, card
   const setStage = (stage) => { S.stage = stage; S.t = 0; onStage(stage); };
   const tear = new TearPath(HW, HH, MAX_PATH_POINTS);
   const SIDES = ['plus', 'minus'];
+  let bodySide = null; // 카드를 품고 제자리에 남는 큰 조각 ('plus' | 'minus')
   const piece = { // 찢는 선 양쪽 조각의 상태
     plus: { share: 0.5, open: 0, vel: new THREE.Vector3(), spin: new THREE.Vector3() },
     minus: { share: 0.5, open: 0, vel: new THREE.Vector3(), spin: new THREE.Vector3() },
@@ -169,6 +170,14 @@ export async function createPackExperience({ container, onStage = () => {}, card
   card.add(cardObj);
   const holo = cardMats.front.userData.holo;
 
+  // 팩 안에 든 카드는 은박이 그려진 자리에는 그리지 않는다. 은박은 셰이더에서 휘고 접히는데 카드는 제자리라,
+  // 깊이만으로 가리면 휜 은박이 카드 뒤로 넘어간 자리에서 카드가 은박을 뚫고 나온다.
+  // 그래서 팩이 먼저 제 자리를 스텐실에 찍고(1), 카드는 그 뒤에 스텐실이 비어 있는 곳에만 그린다.
+  function setCardUnderFoil(on) {
+    for (const m of Object.values(cardMats)) { m.stencilWrite = on; m.stencilFunc = THREE.NotEqualStencilFunc; m.stencilRef = 1; }
+    cardObj.traverse((c) => { if (c.isMesh) c.renderOrder = on ? 1 : 0; });
+  }
+
   // 팩: 같은 형상을 찢는 선의 왼쪽(plus)·오른쪽(minus) 조각으로 두 번 그린다
   const packMats = createPackMaterials({
     frontMap: makePackFront(theme), backMap: makePackBack(), bumpMap: makePackBump(), halfH: HH,
@@ -182,6 +191,7 @@ export async function createPackExperience({ container, onStage = () => {}, card
   const pack = new THREE.Group();
   for (const side of SIDES) {
     const mesh = new THREE.Mesh(packSrc.geometry, groupNames.map((n) => packMats.sides[side][n]));
+    for (const m of mesh.material) { m.stencilWrite = true; m.stencilRef = 1; m.stencilZPass = THREE.ReplaceStencilOp; } // 은박이 그려진 자리 표시
     mesh.frustumCulled = false; // 셰이더에서 벌어지므로 원래 경계를 벗어난다
     const pivot = new THREE.Group(); // 다 찢긴 뒤 조각이 제 무게중심으로 돌며 날아가게 하는 축
     pivot.add(mesh);
@@ -231,11 +241,13 @@ export async function createPackExperience({ container, onStage = () => {}, card
     for (const side of SIDES) {
       const p = piece[side];
       p.share = 0.5; p.open = 0; p.u.uAlpha.value = 0; p.u.uBeta.value = 0;
+      bodySide = null;
       p.pivot.visible = true; p.pivot.position.set(0, 0, 0); p.pivot.rotation.set(0, 0, 0);
       p.mesh.position.set(0, 0, 0);
     }
     pack.visible = true; pack.position.set(0, 0, 0); pack.rotation.set(0, 0, 0); pack.scale.setScalar(1);
     pack.add(card); card.position.set(0, 0, 0); card.rotation.set(0, 0, 0); card.scale.setScalar(1);
+    setCardUnderFoil(true);
     holo.uIntensity.value = holoRest();
     fx.reset();
     camera.position.set(0, 0, packDist());
@@ -354,10 +366,13 @@ export async function createPackExperience({ container, onStage = () => {}, card
       c.set(tear.tip.x - a.x, tear.tip.y - a.y);
       if (c.lengthSq() > 1e-6) c.normalize(); else c.set(1, 0);
 
-      // 가벼운(작은) 조각일수록 많이 벌어지고, 몸통 쪽은 거의 제자리
+      // 작은 조각만 벌어지고, 큰 조각(몸통)은 제자리다. 몸통이 움직이면 안에 든 카드가 봉지 밖으로 비어져 나온다.
+      // 두 조각이 비슷할 때 몸통이 왔다 갔다 하지 않도록, 한 번 정한 몸통은 반대쪽이 확실히 커져야 바뀐다
       if (grown > 0) {
         const m = tear.measure();
-        piece.plus.share = smooth(0.3, 0.7, m.minus.area);
+        if (!bodySide) bodySide = m.plus.area >= m.minus.area ? 'plus' : 'minus';
+        else if (m[bodySide].area < 0.44) bodySide = bodySide === 'plus' ? 'minus' : 'plus';
+        piece.plus.share = bodySide === 'plus' ? 0 : 1;
         piece.minus.share = 1 - piece.plus.share;
       }
       const open = smooth(0.2, 3.5, tear.len) * (1 + 0.35 * pull);
@@ -445,7 +460,7 @@ export async function createPackExperience({ container, onStage = () => {}, card
       p.pivot.rotation.z += p.spin.z * dt;
       if (p.pivot.position.y < -60) p.pivot.visible = false; else anyVisible = true;
     }
-    if (!anyVisible) pack.visible = false;
+    if (!anyVisible && pack.visible) { pack.visible = false; setCardUnderFoil(false); }
 
     // 1) 카드가 톡 솟고  2) 한 바퀴 돌며 가운데로
     const a = clamp01((t - 0.1) / 0.35);
@@ -469,7 +484,7 @@ export async function createPackExperience({ container, onStage = () => {}, card
     setShift(c); // 같은 흐름으로 버튼 위 공간의 가운데로 옮겨 간다
 
     if (t >= 1.7) {
-      pack.visible = false;
+      pack.visible = false; setCardUnderFoil(false);
       card.position.set(0, 0, 0); card.rotation.set(0, 0, 0); card.scale.setScalar(1);
       controls.enabled = true;
       controls.enableRotate = true; // 개봉된 카드는 돌려볼 수 있다
