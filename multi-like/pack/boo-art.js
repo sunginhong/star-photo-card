@@ -328,10 +328,11 @@ export function createBooCards() {
       mctx.filter = 'none'; mctx.fillStyle = '#fff'; mctx.fillRect(0, 0, W, H);
       mctx.fillStyle = special ? '#ddd' : '#777'; mctx.fillRect(0, 884, W, H - 884);
       mctx.filter = 'blur(5px)'; mctx.drawImage(silhouette(cutout, special ? '#6c6c6c' : '#2e2e2e'), x, y);
-      // 깊이(흰색 = 앞): 부가 배경 앞에 떠 있다
-      dctx.filter = 'none'; dctx.fillStyle = '#000'; dctx.fillRect(0, 0, W / 2, H / 2);
-      dctx.fillStyle = '#333'; dctx.fillRect(0, 442, W / 2, H / 2 - 442);
-      dctx.filter = 'blur(1.5px)'; dctx.drawImage(silhouette(cutout, '#fff'), x / 2, y / 2, CUT.w / 2, CUT.h / 2);
+      // 깊이(흰색 = 앞): 부가 배경 앞에 살짝 떠 있다. 그림은 사진과 달리 경계가 또렷해서,
+      // 배경을 깊게 두면 기울였을 때 부의 옆면이 길게 늘어져 보인다. 그래서 얕게(약 1mm) 두고 경계를 부드럽게 한다
+      dctx.filter = 'none'; dctx.fillStyle = '#c4c4c4'; dctx.fillRect(0, 0, W / 2, H / 2);
+      dctx.fillStyle = '#d6d6d6'; dctx.fillRect(0, 442, W / 2, H / 2 - 442);
+      dctx.filter = 'blur(4px)'; dctx.drawImage(silhouette(cutout, '#fff'), x / 2, y / 2, CUT.w / 2, CUT.h / 2);
       for (const t of [map, holoMask, depthMap]) t.needsUpdate = true;
     }
     paint();

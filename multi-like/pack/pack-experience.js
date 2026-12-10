@@ -6,12 +6,12 @@ import { createPrismMaterial } from './prism-material.js?v=8';
 import { makeFrontArt, makeBackArt, makeHoloMask } from './placeholder-art.js?v=7';
 import { loadCardFront } from './card-art.js?v=8';
 import { createPackMaterials, MAX_PATH_POINTS } from './pack-material.js?v=9';
-import { makePackFront, makePackBack, makePackBump } from './pack-art.js?v=8';
+import { makePackFront, makePackBack, makePackBump } from './pack-art.js?v=9';
 import { TearPath } from './tear-path.js?v=8';
 import { RevealFx } from './fx.js?v=9';
 import { Sparkles, TearGuide, createShadow } from './ambient.js?v=6';
 import { Sfx } from './audio.js?v=9';
-import { createBooCards } from './boo-art.js?v=1';
+import { createBooCards } from './boo-art.js?v=2';
 import { TearLight } from './tear-light.js?v=4';
 import { saveBlob, shareBlob } from './share.js?v=1';
 

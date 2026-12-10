@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { drawBoo } from './boo-art.js?v=1';
+import { drawBoo } from './boo-art.js?v=2';
 
 // 팩에 입히는 임시 그래픽. 실제 디자인이 생기면 이미지 파일로 바꿔 끼우면 된다.
 // 캔버스 비율은 팩(6.6 x 11.6cm)과 같고, 위아래 90px 이 압착부다.
