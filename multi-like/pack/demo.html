@@ -35,7 +35,7 @@
 <div id="hint"></div>
 <button id="again" hidden>새 팩 뜯기</button>
 <script type="module">
-  import { createPackExperience } from './pack-experience.js?v=24';
+  import { createPackExperience } from './pack-experience.js?v=25';
   const hint = document.getElementById('hint'), again = document.getElementById('again');
   const HINTS = { pack: '팩을 잡고 원하는 방향으로 끌어서 뜯어보세요', card: '드래그: 돌리기 · 휠: 확대 · 더블클릭: 뒤집기' };
   const pack = await createPackExperience({

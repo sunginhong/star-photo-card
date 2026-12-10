@@ -50,7 +50,7 @@ const CARD_IMAGES = [
   { file: 'card-07.jpg', focusX: 0.68 },
 ].map((c) => {
   const name = c.file.replace(/\.\w+$/, '');
-  return { ...c, name, url: asset(`./assets/cards/${c.file}`), depth: asset(`./assets/depth/${name}.png`), cutout: asset(`./assets/cutouts/${name}.png`) };
+  return { ...c, name, url: asset(`./assets/cards/${c.file}`), depth: asset(`./assets/depth/${name}.png`), cutout: asset(`./assets/cutouts/${name}.png`), cutoutDepth: asset(`./assets/cutouts/${name}-depth.png`) };
 });
 
 const easeOutCubic = (x) => 1 - (1 - x) ** 3;
@@ -522,6 +522,9 @@ export async function createPackExperience({ container, onStage = () => {}, card
       clock.getDelta();
       renderer.setAnimationLoop(frame);
     },
+    /** 다른 화면이 위를 덮는 동안 그리기를 멈춘다 / 다시 그린다 (상태는 그대로) */
+    pause() { renderer.setAnimationLoop(null); },
+    resume() { if (S.stage !== 'hidden') { clock.getDelta(); renderer.setAnimationLoop(frame); } },
     hide() {
       renderer.setAnimationLoop(null);
       sfx.setTear(0);
@@ -529,7 +532,7 @@ export async function createPackExperience({ container, onStage = () => {}, card
       setStage('hidden');
     },
     cardImage,
-    /** 지금 나온 카드의 정보: { name, url, cutout(배경 없는 인물 이미지 경로), ... } */
+    /** 지금 나온 카드의 정보: { name, url, cutout(배경 없는 인물 이미지 경로), cutoutDepth(그 깊이 맵), ... } */
     get cardInfo() { return cardArts[cardIndex]?.info ?? null; },
     /** 지금 나온 카드를 PNG 파일로 내려받는다 */
     async saveCard() {
